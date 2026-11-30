@@ -7,13 +7,17 @@ import com.example.Event.api.dto.response.CollaboratorMutationResponse;
 import com.example.Event.api.dto.response.CollaboratorResponse;
 import com.example.Event.api.dto.response.CollaboratorsResponse;
 import com.example.Event.api.dto.response.MessageResponse;
+import com.example.Event.application.service.interfaces.IEmailNotificationService;
+import com.example.Event.application.service.interfaces.IEventAccessService;
+import com.example.Event.application.service.interfaces.IEventActivityLogService;
 import com.example.Event.application.service.interfaces.IEventCollaboratorService;
-import com.example.Event.infrastructure.client.EmailServiceClient;
+import com.example.Event.infrastructure.persistence.document.EventActivityLogDocument;
 import com.example.Event.infrastructure.client.NotificationIntegrationService;
 import com.example.Event.infrastructure.client.UserIntegrationService;
 import com.example.Event.infrastructure.mapper.EventCollaboratorMapper;
 import com.example.Event.infrastructure.persistence.document.EventDocument;
 import com.example.Event.infrastructure.persistence.repository.EventRepository;
+import com.example.Event.shared.enums.EventVisibility;
 import com.example.Event.shared.exception.DomainValidationException;
 import com.example.Event.shared.exception.ForbiddenOperationException;
 import com.example.Event.shared.exception.ResourceNotFoundException;
@@ -35,9 +39,10 @@ public class EventCollaboratorServiceImpl implements IEventCollaboratorService {
 
     private final EventRepository eventRepository;
     private final NotificationIntegrationService notificationIntegrationService;
-    private final EmailServiceClient emailServiceClient;
+    private final IEmailNotificationService emailNotificationService;
     private final UserIntegrationService userIntegrationService;
     private final EventCollaboratorMapper collaboratorMapper;
+    private final IEventActivityLogService activityLogService;
 
     @Override
     @Transactional
@@ -59,13 +64,36 @@ public class EventCollaboratorServiceImpl implements IEventCollaboratorService {
                 permissions.editEventDetailsOrFalse(),
                 userId);
 
+        EventDocument event = findEvent(eventId);
+        String collaboratorName = userIntegrationService.getUserDisplayName(collaboratorId);
+        activityLogService.logActivity(EventActivityLogDocument.builder()
+                .eventId(eventId)
+                .eventTitle(event != null ? event.getTitle() : "Event")
+                .ownerUserId(event != null ? event.getOwnerUserId() : userId)
+                .actorUserId(userId)
+                .actorName(userIntegrationService.getUserDisplayName(userId))
+                .actorRole("OWNER")
+                .actionType("COLLABORATOR_ADDED")
+                .details("Added collaborator: " + collaboratorName)
+                .timestamp(Instant.now())
+                .build());
+
         return collaboratorMapper.toMutationResponse(
                 enrichCollaborator(collaborator, request.userEmail()),
                 "Collaborator added successfully");
     }
 
     @Override
-    public CollaboratorsResponse getCollaborators(String eventId) {
+    public CollaboratorsResponse getCollaborators(String eventId, String requesterUserId) {
+        EventDocument event = findEvent(eventId);
+        boolean isOwner = requesterUserId != null && requesterUserId.equals(event.getOwnerUserId());
+        boolean isCollab = requesterUserId != null && isCollaborator(eventId, requesterUserId);
+        if (event.getVisibility() == EventVisibility.PRIVATE && !isOwner && !isCollab) {
+            throw new ForbiddenOperationException("Only event owner and collaborators can view private event collaborators");
+        }
+        if (event.getVisibility() == EventVisibility.PROTECTED && !isOwner && !isCollab && requesterUserId == null) {
+            throw new ForbiddenOperationException("Authentication required to view collaborators");
+        }
         List<CollaboratorResponse> collaborators = new ArrayList<>();
         for (EventDocument.EventCollaborator collaborator : getCollaboratorDocuments(eventId)) {
             if (collaborator.getUserId() == null || collaborator.getUserId().isBlank()) {
@@ -87,7 +115,22 @@ public class EventCollaboratorServiceImpl implements IEventCollaboratorService {
             throw new DomainValidationException("Invalid collaborator ID. Cannot remove corrupted entries.");
         }
 
+        String collaboratorName = userIntegrationService.getUserDisplayName(collaboratorUserId);
         removeCollaboratorDocument(eventId, collaboratorUserId, userId);
+
+        EventDocument event = findEvent(eventId);
+        activityLogService.logActivity(EventActivityLogDocument.builder()
+                .eventId(eventId)
+                .eventTitle(event != null ? event.getTitle() : "Event")
+                .ownerUserId(event != null ? event.getOwnerUserId() : userId)
+                .actorUserId(userId)
+                .actorName(userIntegrationService.getUserDisplayName(userId))
+                .actorRole("OWNER")
+                .actionType("COLLABORATOR_REMOVED")
+                .details("Removed collaborator: " + collaboratorName)
+                .timestamp(Instant.now())
+                .build());
+
         return collaboratorMapper.toMessageResponse("Collaborator removed successfully");
     }
 
@@ -111,8 +154,22 @@ public class EventCollaboratorServiceImpl implements IEventCollaboratorService {
                 permissions.canEditEventDetails(),
                 userId);
 
+        EventDocument event = findEvent(eventId);
+        String collaboratorName = userIntegrationService.getUserDisplayName(collaboratorUserId);
+        activityLogService.logActivity(EventActivityLogDocument.builder()
+                .eventId(eventId)
+                .eventTitle(event != null ? event.getTitle() : "Event")
+                .ownerUserId(event != null ? event.getOwnerUserId() : userId)
+                .actorUserId(userId)
+                .actorName(userIntegrationService.getUserDisplayName(userId))
+                .actorRole("OWNER")
+                .actionType("PERMISSIONS_UPDATED")
+                .details("Updated permissions for collaborator: " + collaboratorName)
+                .timestamp(Instant.now())
+                .build());
+
         return collaboratorMapper.toMutationResponse(
-                collaboratorMapper.toResponse(updated, null, null),
+                enrichCollaborator(updated, null),
                 "Collaborator permissions updated successfully");
     }
 
@@ -275,14 +332,9 @@ public class EventCollaboratorServiceImpl implements IEventCollaboratorService {
     }
 
     private CollaboratorResponse enrichCollaborator(EventDocument.EventCollaborator collaborator, String knownEmail) {
-        String displayName;
-        try {
-            displayName = userIntegrationService.getUserDisplayName(collaborator.getUserId());
-        } catch (Exception e) {
-            log.warn("Could not fetch displayName for {}: {}", collaborator.getUserId(), e.getMessage());
-            displayName = collaborator.getUserId();
-        }
-        return collaboratorMapper.toResponse(collaborator, knownEmail, displayName);
+        UserIntegrationService.UserProfile profile = userIntegrationService.getUserProfile(collaborator.getUserId());
+        String resolvedEmail = (knownEmail != null && !knownEmail.isBlank()) ? knownEmail : profile.email();
+        return collaboratorMapper.toResponse(collaborator, resolvedEmail, profile.displayName(), profile.avatarUrl());
     }
 
     private void notifyCollaboratorAdded(
@@ -303,7 +355,7 @@ public class EventCollaboratorServiceImpl implements IEventCollaboratorService {
         try {
             String ownerName = userIntegrationService.getUserDisplayName(ownerUserId);
             String collaboratorEmail = userIntegrationService.getUserEmail(collaborator.getUserId());
-            emailServiceClient.sendCollaboratorAddedEmail(collaboratorEmail, event.getTitle(), ownerName);
+            emailNotificationService.sendCollaboratorAddedEmail(collaboratorEmail, event.getTitle(), ownerName);
         } catch (Exception e) {
             log.warn("Failed to send collaborator added email: {}", e.getMessage());
         }
@@ -318,7 +370,7 @@ public class EventCollaboratorServiceImpl implements IEventCollaboratorService {
 
         try {
             String collaboratorEmail = userIntegrationService.getUserEmail(collaboratorId);
-            emailServiceClient.sendCollaboratorRemovedEmail(collaboratorEmail, eventTitle);
+            emailNotificationService.sendCollaboratorRemovedEmail(collaboratorEmail, eventTitle);
         } catch (Exception e) {
             log.warn("Failed to send collaborator removed email: {}", e.getMessage());
         }

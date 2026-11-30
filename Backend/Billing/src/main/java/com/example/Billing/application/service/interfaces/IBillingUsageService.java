@@ -3,18 +3,17 @@ package com.example.Billing.application.service.interfaces;
 import com.example.Billing.api.dto.response.DomainUsageResponse;
 
 /**
- * Service interface for per-domain billing usage summaries.
- * Stub implementation — real data will be wired in a future milestone.
+ * Service interface for per-domain billing usage summaries scoped strictly to an authenticated user.
  */
 public interface IBillingUsageService {
 
     /**
-     * Get storage usage summary for the Gallery domain
+     * Get storage usage summary for the Gallery domain for a user.
      */
-    DomainUsageResponse getGalleryUsage();
+    DomainUsageResponse getGalleryUsage(String userId);
 
     /**
-     * Get storage usage summary for the Events domain
+     * Get storage usage summary for the Events domain for a user.
      */
-    DomainUsageResponse getEventUsage();
+    DomainUsageResponse getEventUsage(String userId);
 }

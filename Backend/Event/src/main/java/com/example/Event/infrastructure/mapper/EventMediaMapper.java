@@ -1,17 +1,14 @@
 package com.example.Event.infrastructure.mapper;
 
-import com.example.Event.api.dto.request.EventMediaRequest;
 import com.example.Event.api.dto.response.EventMediaCollectionResponse;
 import com.example.Event.api.dto.response.EventMediaDetailResponse;
 import com.example.Event.api.dto.response.EventMediaFileResponse;
 import com.example.Event.api.dto.response.EventMediaItemResponse;
 import com.example.Event.api.dto.response.EventMediaModerationResponse;
-import com.example.Event.api.dto.response.EventMediaResponse;
 import com.example.Event.api.dto.response.EventMediaUploadResponse;
 import com.example.Event.api.dto.response.MessageResponse;
 import com.example.Event.infrastructure.client.dto.MediaServiceResponse;
 import com.example.Event.infrastructure.persistence.document.EventMediaApprovalDocument;
-import com.example.Event.infrastructure.persistence.document.EventMediaDocument;
 import com.example.Event.shared.enums.ApprovalStatus;
 import org.mapstruct.InjectionStrategy;
 import org.mapstruct.Mapper;
@@ -30,23 +27,6 @@ import java.util.List;
     unmappedTargetPolicy = ReportingPolicy.IGNORE
 )
 public interface EventMediaMapper {
-
-    @Mapping(target = "id", source = "document.id")
-    @Mapping(target = "mediaId", source = "document.id")
-    @Mapping(target = "uploaderId", source = "document.uploaderUserId")
-    @Mapping(target = "mediaType", source = "document.mimeType")
-    @Mapping(target = "fileName", source = "document.originalFileName")
-    @Mapping(target = "fileSize", source = "document.sizeBytes")
-    @Mapping(target = "storagePath", source = "document.storageKey")
-    @Mapping(target = "createdAt", source = "document.uploadedAt")
-    EventMediaResponse toResponse(EventMediaDocument document);
-
-    @Mapping(target = "eventId", source = "request.eventId")
-    @Mapping(target = "originalFileName", source = "request.fileName")
-    @Mapping(target = "mimeType", source = "request.mediaType")
-    @Mapping(target = "sizeBytes", expression = "java(request.fileSize() == null ? 0L : request.fileSize())")
-    @Mapping(target = "storageKey", source = "request.storagePath")
-    EventMediaDocument toDocument(EventMediaRequest request);
 
     default EventMediaFileResponse toFileResponse(byte[] fileBytes, MediaType contentType) {
         return new EventMediaFileResponse(new ByteArrayResource(fileBytes), contentType);
@@ -114,14 +94,20 @@ public interface EventMediaMapper {
     @Mapping(target = "status", source = "approval.status")
     @Mapping(target = "uploaderId", source = "approval.uploaderUserId")
     @Mapping(target = "uploaderName", ignore = true)
+    @Mapping(target = "uploaderAvatarUrl", ignore = true)
     @Mapping(target = "uploadedAt", source = "approval.createdAt")
-    @Mapping(target = "fileName", ignore = true)
-    @Mapping(target = "mimeType", ignore = true)
+    @Mapping(target = "fileName", source = "approval.fileName")
+    @Mapping(target = "mimeType", source = "approval.mimeType")
+    @Mapping(target = "mediaType", expression = "java(resolveMediaType(approval, null))")
     @Mapping(target = "reason", source = "approval.rejectionReason")
     EventMediaItemResponse toTimelineItem(EventMediaApprovalDocument approval);
 
     default EventMediaItemResponse toDetailedItem(EventMediaApprovalDocument approval) {
-        return toDetailedItem(approval, approval != null ? approval.getUploaderUserId() : null, null);
+        return toDetailedItem(approval, approval != null ? approval.getUploaderUserId() : null, null, null);
+    }
+
+    default EventMediaItemResponse toDetailedItem(EventMediaApprovalDocument approval, String uploaderName, MediaServiceResponse mediaDetails) {
+        return toDetailedItem(approval, uploaderName, null, mediaDetails);
     }
 
     @Mapping(target = "id", source = "approval.mediaId")
@@ -129,11 +115,43 @@ public interface EventMediaMapper {
     @Mapping(target = "status", source = "approval.status")
     @Mapping(target = "uploaderId", source = "approval.uploaderUserId")
     @Mapping(target = "uploaderName", source = "uploaderName")
+    @Mapping(target = "uploaderAvatarUrl", source = "uploaderAvatarUrl")
     @Mapping(target = "uploadedAt", source = "approval.createdAt")
-    @Mapping(target = "fileName", expression = "java(mediaDetails != null ? mediaDetails.resolvedTitle() : null)")
-    @Mapping(target = "mimeType", source = "mediaDetails.mimeType")
+    @Mapping(target = "fileName", expression = "java(resolveFileName(approval, mediaDetails))")
+    @Mapping(target = "mimeType", expression = "java(resolveMimeType(approval, mediaDetails))")
+    @Mapping(target = "mediaType", expression = "java(resolveMediaType(approval, mediaDetails))")
     @Mapping(target = "reason", source = "approval.rejectionReason")
-    EventMediaItemResponse toDetailedItem(EventMediaApprovalDocument approval, String uploaderName, MediaServiceResponse mediaDetails);
+    EventMediaItemResponse toDetailedItem(EventMediaApprovalDocument approval, String uploaderName, String uploaderAvatarUrl, MediaServiceResponse mediaDetails);
+
+    default String resolveFileName(EventMediaApprovalDocument approval, MediaServiceResponse mediaDetails) {
+        if (approval != null && approval.getFileName() != null) {
+            return approval.getFileName();
+        }
+        return mediaDetails != null ? mediaDetails.resolvedTitle() : null;
+    }
+
+    default String resolveMimeType(EventMediaApprovalDocument approval, MediaServiceResponse mediaDetails) {
+        if (approval != null && approval.getMimeType() != null) {
+            return approval.getMimeType();
+        }
+        return mediaDetails != null ? mediaDetails.mimeType() : null;
+    }
+
+    default String resolveMediaType(EventMediaApprovalDocument approval, MediaServiceResponse mediaDetails) {
+        if (approval != null && approval.getMediaType() != null && !"IMAGE".equalsIgnoreCase(approval.getMediaType())) {
+            return approval.getMediaType();
+        }
+        if (mediaDetails != null && mediaDetails.mediaType() != null && !"IMAGE".equalsIgnoreCase(mediaDetails.mediaType())) {
+            return mediaDetails.mediaType();
+        }
+        String mime = resolveMimeType(approval, mediaDetails);
+        String name = resolveFileName(approval, mediaDetails);
+        if ((mime != null && mime.toLowerCase().startsWith("video/"))
+                || (name != null && name.toLowerCase().matches(".*\\.(mp4|webm|mov|ogg|m4v|mkv)$"))) {
+            return "VIDEO";
+        }
+        return "IMAGE";
+    }
 
     default String toIso(Instant instant) {
         return instant == null ? null : instant.toString();

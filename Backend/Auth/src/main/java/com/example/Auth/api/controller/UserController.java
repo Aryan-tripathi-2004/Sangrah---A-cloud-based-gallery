@@ -45,15 +45,15 @@ public class UserController {
         return ResponseEntity.ok(updatedUser);
     }
 
-    @PostMapping(value = "/profile/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @Operation(summary = "Upload current user profile avatar")
+    @PostMapping(value = "/profile/picture", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Upload current user profile picture")
     @SecurityRequirement(name = "Bearer Authentication")
-    public ResponseEntity<UserDTO> uploadAvatar(
+    public ResponseEntity<UserDTO> uploadProfilePicture(
             @CurrentUserId String userId,
             @RequestParam("file") MultipartFile file) {
-        log.info("📸 Avatar upload request for user: {}", userId);
-        UserDTO user = userService.uploadAvatar(userId, file);
-        log.info("✅ Avatar uploaded successfully for user: {}", userId);
+        log.info("📸 Profile picture upload request for user: {}", userId);
+        UserDTO user = userService.uploadProfilePicture(userId, file);
+        log.info("✅ Profile picture uploaded successfully for user: {}", userId);
         return ResponseEntity.ok(user);
     }
 

@@ -1,11 +1,15 @@
 package com.example.Media.infrastructure.mapper;
 
 import com.example.Media.api.dto.response.MediaResponse;
+import com.example.Media.api.dto.response.MediaTagResponse;
 import com.example.Media.api.dto.response.StorageUsageLedgerResponse;
 import com.example.Media.infrastructure.persistence.document.MediaDocument;
+import com.example.Media.infrastructure.persistence.document.MediaTagDocument;
 import com.example.Media.infrastructure.persistence.document.StorageUsageLedgerDocument;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
+
+import java.util.List;
 
 /**
  * MapStruct mapper for converting between {@link MediaDocument} and API DTOs.
@@ -58,4 +62,8 @@ public interface MediaMapper {
     @Mapping(target = "recordedAt", source = "startAt")
     @Mapping(target = "deletedAt", source = "endAt")
     StorageUsageLedgerResponse toLedgerResponse(StorageUsageLedgerDocument ledgerDocument);
+
+    MediaTagResponse toTagResponse(MediaTagDocument document);
+
+    List<MediaTagResponse> toTagResponseList(List<MediaTagDocument> documents);
 }

@@ -2,11 +2,12 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { NotificationListResponse } from '../models/api.models';
+import { API_BASE_URL } from '../../config/api.tokens';
 
 @Injectable({ providedIn: 'root' })
 export class NotificationApiService {
   private readonly http = inject(HttpClient);
-  private readonly baseUrl = 'http://localhost:8080/api/v1';
+  private readonly baseUrl = `${inject(API_BASE_URL)}/api/v1`;
 
   getUnreadNotificationCount(): Observable<{ unreadCount: number }> {
     return this.http.get<{ unreadCount: number }>(`${this.baseUrl}/notifications/unread-count`);

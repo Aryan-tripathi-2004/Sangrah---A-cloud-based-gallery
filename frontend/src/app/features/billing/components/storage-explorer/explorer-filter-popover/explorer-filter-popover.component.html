@@ -1,0 +1,81 @@
+<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-zinc-100">
+  <div>
+    <h2 class="text-base font-bold text-zinc-900 flex items-center gap-2">
+      @if (folderType() === 'DELETED_MEDIA') {
+        <svg class="w-4 h-4 text-zinc-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+        </svg>
+      }
+      {{ folderName() }}
+    </h2>
+    <p class="text-xs text-zinc-500 mt-0.5">{{ totalItems() }} files in this folder</p>
+  </div>
+
+  <div class="flex flex-wrap items-center gap-2.5">
+    @if (supportsCoverFilter()) {
+      <div class="flex items-center gap-1 bg-zinc-100 p-0.5 rounded-lg" role="group" aria-label="Classification filter">
+        <button
+          type="button"
+          (click)="tagChange.emit('ALL')"
+          [class.bg-white]="selectedTag() === 'ALL'"
+          [class.shadow-2xs]="selectedTag() === 'ALL'"
+          [class.text-zinc-900]="selectedTag() === 'ALL'"
+          [class.text-zinc-600]="selectedTag() !== 'ALL'"
+          class="px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer">
+          All Files
+        </button>
+        <button
+          type="button"
+          (click)="tagChange.emit('EVENT_COVER')"
+          [class.bg-purple-700]="selectedTag() === 'EVENT_COVER'"
+          [class.text-white]="selectedTag() === 'EVENT_COVER'"
+          [class.shadow-2xs]="selectedTag() === 'EVENT_COVER'"
+          [class.text-zinc-600]="selectedTag() !== 'EVENT_COVER'"
+          class="px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer">
+          Event Covers
+        </button>
+      </div>
+    }
+
+    <div class="relative w-56">
+      <input
+        type="text"
+        [ngModel]="searchQuery()"
+        (ngModelChange)="searchChange.emit($event)"
+        (keyup.enter)="searchSubmit.emit()"
+        aria-label="Search files or tags"
+        placeholder="Search files or tags..."
+        class="w-full text-xs pl-8 pr-3 py-1.5 border border-zinc-200 rounded-lg bg-zinc-50/50 focus:outline-hidden focus:ring-1 focus:ring-zinc-900 focus:bg-white" />
+      <svg class="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+      </svg>
+    </div>
+
+    <div class="flex items-center gap-1 bg-zinc-100 p-0.5 rounded-lg">
+      <button
+        type="button"
+        (click)="viewModeChange.emit('GRID')"
+        [class.bg-white]="viewMode() === 'GRID'"
+        [class.shadow-2xs]="viewMode() === 'GRID'"
+        class="p-1 rounded text-zinc-700 transition cursor-pointer"
+        aria-label="Grid view"
+        title="Grid View">
+        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        (click)="viewModeChange.emit('LIST')"
+        [class.bg-white]="viewMode() === 'LIST'"
+        [class.shadow-2xs]="viewMode() === 'LIST'"
+        class="p-1 rounded text-zinc-700 transition cursor-pointer"
+        aria-label="List view"
+        title="List View">
+        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+        </svg>
+      </button>
+    </div>
+  </div>
+</div>

@@ -16,11 +16,13 @@ import { EventService } from '../event.service';
 import { EventApiService } from '../../../core/api/services/event-api.service';
 import { MediaItem } from '../../../core/api/models/api.models';
 import { MediaPreviewModalComponent } from '../../gallery/components/media-preview-modal.component';
+import { UserAvatarComponent } from '../../../shared/components/user-avatar/user-avatar.component';
 
 export interface MediaApprovalItem {
   mediaId: string;
   uploaderId?: string;
   uploaderName?: string;
+  uploaderAvatarUrl?: string;
   fileName?: string;
   mimeType?: string;
   uploadedAt?: string;
@@ -31,6 +33,7 @@ export interface MediaApprovalItem {
 export interface UploaderGroup {
   uploaderId: string;
   uploaderName?: string;
+  uploaderAvatarUrl?: string;
   pendingCount: number;
   approvedCount: number;
   rejectedCount: number;
@@ -41,7 +44,7 @@ export interface UploaderGroup {
   selector: 'app-event-media-approval',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, FormsModule, MediaPreviewModalComponent],
+  imports: [CommonModule, FormsModule, MediaPreviewModalComponent, UserAvatarComponent],
   templateUrl: './event-media-approval.component.html',
 })
 export class EventMediaApprovalComponent implements OnInit {
@@ -81,6 +84,7 @@ export class EventMediaApprovalComponent implements OnInit {
         grouped.set(uploaderId, {
           uploaderId,
           uploaderName: media.uploaderName,
+          uploaderAvatarUrl: media.uploaderAvatarUrl,
           pendingCount: 0,
           approvedCount: 0,
           rejectedCount: 0,
@@ -92,6 +96,7 @@ export class EventMediaApprovalComponent implements OnInit {
         mediaId: media.mediaId,
         uploaderId: media.uploaderId,
         uploaderName: media.uploaderName,
+        uploaderAvatarUrl: media.uploaderAvatarUrl,
         fileName: media.fileName,
         mimeType: media.mimeType,
         uploadedAt: media.uploadedAt,

@@ -10,8 +10,10 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.annotation.Version;
-import org.springframework.data.mongodb.core.mapping.Document;
+import org.springframework.data.mongodb.core.index.CompoundIndex;
+import org.springframework.data.mongodb.core.index.CompoundIndexes;
 import org.springframework.data.mongodb.core.index.Indexed;
+import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.time.Instant;
 
@@ -21,6 +23,11 @@ import java.time.Instant;
 @AllArgsConstructor
 @Builder
 @Document(collection = "invoices")
+@CompoundIndexes({
+    @CompoundIndex(name = "user_issued_desc_idx", def = "{ 'userId': 1, 'issuedDate': -1 }"),
+    @CompoundIndex(name = "user_period_idx", def = "{ 'userId': 1, 'billingPeriod.startDate': 1, 'billingPeriod.endDate': 1 }"),
+    @CompoundIndex(name = "status_due_asc_idx", def = "{ 'status': 1, 'dueDate': 1 }")
+})
 public class InvoiceDocument {
 
     @Id
@@ -86,10 +93,11 @@ public class InvoiceDocument {
     @AllArgsConstructor
     @Builder
     public static class Charges {
-        private BigDecimal storageRate;  // e.g., 0.01 per GB-day
+        private BigDecimal storageRate;  // e.g., 0.0333333333 INR per GB-day
         private BigDecimal subtotal;
-        private BigDecimal taxRate;     // e.g., 0.08 for 8%
+        private BigDecimal taxRate;
         private BigDecimal tax;
         private BigDecimal totalAmount;
+        private String currency;
     }
 }

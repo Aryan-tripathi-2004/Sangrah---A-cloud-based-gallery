@@ -1,0 +1,45 @@
+<div class="flex items-center gap-2 shrink-0">
+  <button
+    type="button"
+    (click)="toggleNotifications.emit()"
+    [attr.aria-expanded]="showNotifications()"
+    [class]="variant() === 'billing'
+      ? 'relative p-2 text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 rounded-lg transition cursor-pointer'
+      : 'relative p-2 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg transition cursor-pointer'"
+    title="Notifications" aria-label="Notifications">
+    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
+        d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+    </svg>
+    @if (unreadCount() > 0) {
+      <span class="absolute top-1.5 right-1.5 w-4 h-4 bg-red-600 rounded-full text-[10px] text-white flex items-center justify-center font-bold leading-none">
+        {{ unreadCount() > 9 ? '9+' : unreadCount() }}
+      </span>
+    }
+  </button>
+
+  <a
+    routerLink="/profile"
+    [routerLinkActive]="variant() === 'billing' ? 'ring-2 ring-zinc-900 ring-offset-2' : 'ring-2 ring-indigo-500 ring-offset-2 ring-offset-slate-900'"
+    #profileAvatarRla="routerLinkActive"
+    [attr.aria-current]="profileAvatarRla.isActive ? 'page' : null"
+    [attr.aria-label]="profileAriaLabel()"
+    title="Profile"
+    [class]="variant() === 'billing'
+      ? 'inline-flex rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 transition-transform hover:scale-105'
+      : 'inline-flex rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400 transition-transform hover:scale-105'">
+    <app-user-avatar [name]="displayName()" [avatarUrl]="avatarUrl()" size="md" [tone]="variant() === 'billing' ? 'dark' : 'indigo'" />
+  </a>
+
+  <button
+    type="button"
+    (click)="logoutRequested.emit()"
+    [class]="variant() === 'billing'
+      ? 'hidden sm:inline-flex ml-1 px-3 py-1.5 rounded-lg border border-zinc-200 hover:border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-700 hover:text-zinc-900 text-sm font-medium transition items-center gap-1.5 shadow-2xs cursor-pointer'
+      : 'hidden sm:inline-flex ml-1 px-3 py-1.5 rounded-lg border border-slate-700 hover:border-slate-600 bg-slate-800/80 hover:bg-slate-800 text-slate-200 hover:text-white text-sm font-medium transition items-center gap-1.5 shadow-2xs cursor-pointer'">
+    <svg [class]="variant() === 'billing' ? 'w-4 h-4 text-zinc-500' : 'w-4 h-4 text-slate-400'" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+    </svg>
+    Logout
+  </button>
+</div>

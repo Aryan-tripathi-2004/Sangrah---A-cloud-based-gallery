@@ -1,0 +1,78 @@
+<div class="space-y-4">
+  @if (isLoading() && contributors().length === 0) {
+    <div class="space-y-2 py-4 animate-pulse">
+      <div class="h-10 bg-zinc-100 rounded-lg"></div>
+      <div class="h-10 bg-zinc-100 rounded-lg"></div>
+    </div>
+  } @else {
+    <div #contributorsScrollRoot tabindex="0" role="region" aria-labelledby="event-contributors-caption" class="max-h-[58vh] overflow-y-auto overflow-x-auto border border-zinc-200 rounded-xl">
+      <table class="w-full text-left text-xs">
+        <caption id="event-contributors-caption" class="sr-only">Event contributors cost and storage split</caption>
+        <thead class="sticky top-0 z-10 bg-zinc-50 border-b border-zinc-200 text-zinc-500">
+          <tr>
+            <th scope="col" class="py-2.5 px-3 font-medium">Contributor</th>
+            <th scope="col" class="py-2.5 px-3 font-medium">Role</th>
+            <th scope="col" class="py-2.5 px-3 font-medium">Share %</th>
+            <th scope="col" class="py-2.5 px-3 font-medium">Attributed Cost</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-zinc-100">
+          @if (contributors().length > 0) {
+            @for (c of contributors(); track c.userId) {
+              <tr class="hover:bg-zinc-50/50">
+                <td class="py-2.5 px-3">
+                  <div class="flex items-center gap-2.5">
+                    <app-user-avatar [name]="c.displayName" [avatarUrl]="c.avatarUrl" size="sm" tone="dark" [decorative]="true" />
+                    <span class="font-semibold text-zinc-900">{{ c.displayName }}</span>
+                  </div>
+                </td>
+                <td class="py-2.5 px-3 text-zinc-600">
+                  <span class="px-2 py-0.5 rounded font-medium"
+                    [class.bg-zinc-100]="c.role === 'OWNER'" [class.text-zinc-800]="c.role === 'OWNER'"
+                    [class.bg-blue-50]="c.role === 'COLLABORATOR'" [class.text-blue-700]="c.role === 'COLLABORATOR'"
+                    [class.bg-amber-50]="c.role === 'GUEST'" [class.text-amber-700]="c.role === 'GUEST'">
+                    {{ c.role }}
+                  </span>
+                </td>
+                <td class="py-2.5 px-3 font-medium text-zinc-800">{{ c.sharePercent }}%</td>
+                <td class="py-2.5 px-3 font-bold text-zinc-900">{{ formatCurrency(c.cost) }}</td>
+              </tr>
+            }
+          } @else {
+            @let ev = eventItem();
+            <tr class="hover:bg-zinc-50/50">
+              <td class="py-2.5 px-3 font-semibold text-zinc-900">Event Owner (You)</td>
+              <td class="py-2.5 px-3 text-zinc-600"><span class="px-2 py-0.5 rounded bg-zinc-100 font-medium">OWNER</span></td>
+              <td class="py-2.5 px-3 font-medium text-zinc-800">{{ ev.ownerSharePercent }}%</td>
+              <td class="py-2.5 px-3 font-bold text-zinc-900">{{ formatCurrency(ev.ownerCost) }}</td>
+            </tr>
+            <tr class="hover:bg-zinc-50/50">
+              <td class="py-2.5 px-3 font-semibold text-zinc-900">Event Collaborators</td>
+              <td class="py-2.5 px-3 text-zinc-600"><span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-medium">COLLABORATOR</span></td>
+              <td class="py-2.5 px-3 font-medium text-zinc-800">{{ ev.collabSharePercent }}%</td>
+              <td class="py-2.5 px-3 font-bold text-zinc-900">{{ formatCurrency(ev.collabCost) }}</td>
+            </tr>
+            <tr class="hover:bg-zinc-50/50">
+              <td class="py-2.5 px-3 font-semibold text-zinc-900">Guest Participants</td>
+              <td class="py-2.5 px-3 text-zinc-600"><span class="px-2 py-0.5 rounded bg-amber-50 text-amber-700 font-medium">GUEST</span></td>
+              <td class="py-2.5 px-3 font-medium text-zinc-800">{{ ev.guestSharePercent }}%</td>
+              <td class="py-2.5 px-3 font-bold text-zinc-900">{{ formatCurrency(ev.guestCost) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+
+      @if (contributors().length > 0) {
+        <app-infinite-scroll-trigger
+          [hasMore]="hasMore()"
+          [isLoading]="isLoading()"
+          [isLoadingMore]="isLoadingMore()"
+          [itemCount]="contributors().length"
+          [totalCount]="totalCount()"
+          [scrollContainer]="contributorsScrollRoot"
+          itemLabel="contributors"
+          (loadMore)="loadMore.emit()" />
+      }
+    </div>
+  }
+</div>

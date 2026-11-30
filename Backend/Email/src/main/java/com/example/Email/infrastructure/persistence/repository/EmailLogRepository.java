@@ -6,6 +6,7 @@ import com.example.Email.shared.enums.EmailType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.mongodb.repository.MongoRepository;
+import org.springframework.data.mongodb.repository.Query;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
@@ -47,6 +48,17 @@ public interface EmailLogRepository extends MongoRepository<EmailLogDocument, St
     List<EmailLogDocument> findByStatusAndCreatedAtBefore(EmailStatus status, Instant cutoffTime);
 
     Page<EmailLogDocument> findByStatusAndCreatedAtBefore(EmailStatus status, Instant cutoffTime, Pageable pageable);
+
+    /**
+     * Find pending emails created before {@code cutoffTime} whose retry cooldown has elapsed
+     * ({@code lastRetryAt} is null or before {@code retryCutoffTime}).
+     */
+    @Query("{ 'status': ?0, 'createdAt': { $lt: ?1 }, '$or': [ { 'lastRetryAt': null }, { 'lastRetryAt': { $lt: ?2 } } ] }")
+    Page<EmailLogDocument> findReconcilableEmails(
+            EmailStatus status,
+            Instant cutoffTime,
+            Instant retryCutoffTime,
+            Pageable pageable);
 
     List<EmailLogDocument> findByToEmailAndEmailType(String toEmail, EmailType emailType);
 }

@@ -5,11 +5,12 @@ import { isPlatformBrowser } from '@angular/common';
 import { Observable, throwError } from 'rxjs';
 import { tap, catchError } from 'rxjs/operators';
 import { AuthResponse, LoginPayload, RegisterPayload, User } from '../models/api.models';
+import { API_BASE_URL } from '../../config/api.tokens';
 
 @Injectable({ providedIn: 'root' })
 export class AuthApiService {
   private readonly http = inject(HttpClient);
-  private readonly baseUrl = 'http://localhost:8080/api/v1';
+  private readonly baseUrl = `${inject(API_BASE_URL)}/api/v1`;
   private readonly platformId = inject(PLATFORM_ID);
 
   private isBrowser(): boolean {

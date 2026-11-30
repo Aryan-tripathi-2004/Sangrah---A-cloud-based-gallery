@@ -1,0 +1,29 @@
+<dialog
+  #dialogEl
+  closedby="closerequest"
+  aria-labelledby="confirm-dialog-title"
+  aria-describedby="confirm-dialog-message"
+  (close)="onDialogClose()"
+  class="m-auto bg-transparent p-4 max-w-md w-full backdrop:bg-black/45 backdrop:backdrop-blur-xs">
+  <div class="bg-white rounded-2xl border border-zinc-200 shadow-xl w-full p-6 space-y-4 text-zinc-900">
+    <h1 id="confirm-dialog-title" class="text-base font-bold text-zinc-900">{{ title() }}</h1>
+    <p id="confirm-dialog-message" class="text-xs text-zinc-600 leading-relaxed">{{ message() }}</p>
+    <form method="dialog" class="pt-3 border-t border-zinc-100 flex items-center justify-end gap-2">
+      <button
+        type="submit"
+        value="cancel"
+        autofocus
+        class="px-4 py-2 rounded-xl border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-semibold transition cursor-pointer">
+        {{ cancelLabel() }}
+      </button>
+      <button
+        type="submit"
+        value="confirm"
+        [class]="destructive()
+          ? 'px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition cursor-pointer'
+          : 'px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold transition cursor-pointer'">
+        {{ confirmLabel() }}
+      </button>
+    </form>
+  </div>
+</dialog>

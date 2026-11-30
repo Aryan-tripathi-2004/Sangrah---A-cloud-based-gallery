@@ -1,0 +1,16 @@
+<div
+  [class]="wrapperClasses()"
+  [attr.aria-hidden]="decorative() ? 'true' : null"
+  [attr.title]="decorative() ? null : effectiveName()">
+  @if (canRenderImage() && resolvedUrl(); as srcUrl) {
+    <img
+      [src]="srcUrl"
+      [alt]="decorative() ? '' : effectiveName() + ' profile picture'"
+      [attr.width]="pixelSize()"
+      [attr.height]="pixelSize()"
+      (error)="onImageError(srcUrl)"
+      class="w-full h-full object-cover" />
+  } @else {
+    <span>{{ initials() }}</span>
+  }
+</div>

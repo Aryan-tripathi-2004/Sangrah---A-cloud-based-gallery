@@ -1,0 +1,124 @@
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+  @let tab = activeTab();
+  @let analytics = data();
+  @switch (tab) {
+    @case ('STORAGE') {
+      <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+        <span class="text-xs font-medium text-zinc-500 block mb-1">Avg. Storage</span>
+        <div class="text-2xl font-bold text-zinc-900 tracking-tight">{{ formatBytes(analytics.avgStorageBytes) }}</div>
+        <p class="text-[11px] text-zinc-400 mt-1">Across selected period</p>
+      </div>
+      <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+        <span class="text-xs font-medium text-zinc-500 block mb-1">Peak Storage</span>
+        <div class="text-2xl font-bold text-zinc-900 tracking-tight">{{ formatBytes(analytics.peakStorageBytes) }}</div>
+        <p class="text-[11px] text-zinc-400 mt-1">{{ analytics.peakStorageDate | date:'MMM d, yyyy' }}</p>
+      </div>
+      <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+        <span class="text-xs font-medium text-zinc-500 block mb-1">Total Uploads</span>
+        <div class="text-2xl font-bold text-zinc-900 tracking-tight">{{ formatBytes(analytics.totalUploadsBytes) }}</div>
+        @let upDelta = uploadsChange();
+        <p
+          class="text-[11px] font-medium mt-1"
+          [class.text-emerald-600]="upDelta.direction !== 'down'"
+          [class.text-rose-600]="upDelta.direction === 'down'">
+          {{ upDelta.formatted }} vs last cycle
+        </p>
+      </div>
+      <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+        <span class="text-xs font-medium text-zinc-500 block mb-1">Total Deletions</span>
+        <div class="text-2xl font-bold text-zinc-900 tracking-tight">{{ formatBytes(analytics.totalDeletionsBytes) }}</div>
+        <p class="text-[11px] text-rose-600 font-medium mt-1">{{ deletionsChange().formatted }} vs last cycle</p>
+      </div>
+    }
+    @case ('COST') {
+      <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+        <span class="text-xs font-medium text-zinc-500 block mb-1">Accrued Cost</span>
+        <div class="text-2xl font-bold text-zinc-900 tracking-tight">{{ formatCurrency(totalPeriodCost()) }}</div>
+        <p class="text-[11px] text-zinc-400 mt-1">During selected period</p>
+      </div>
+      <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+        <span class="text-xs font-medium text-zinc-500 block mb-1">Peak Daily Cost</span>
+        <div class="text-2xl font-bold text-zinc-900 tracking-tight">{{ formatCurrency(peakCost()) }} / day</div>
+        <p class="text-[11px] text-purple-600 font-medium mt-1">Based on peak storage</p>
+      </div>
+      <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+        <span class="text-xs font-medium text-zinc-500 block mb-1">Storage Unit Rate</span>
+        <div class="text-2xl font-bold text-zinc-900 tracking-tight">{{ formattedDailyRate() }}</div>
+        <p class="text-[11px] text-zinc-400 mt-1">{{ formattedMonthlyRate() }} pay-as-you-go</p>
+      </div>
+      <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+        <span class="text-xs font-medium text-zinc-500 block mb-1">Min. Billable Period</span>
+        <div class="text-2xl font-bold text-zinc-900 tracking-tight">1 Day</div>
+        <p class="text-[11px] text-zinc-400 mt-1">Midnight snapshot calculation</p>
+      </div>
+    }
+    @case ('UPLOADS_DELETIONS') {
+      <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+        <span class="text-xs font-medium text-zinc-500 block mb-1">Total Ingested</span>
+        <div class="text-2xl font-bold text-emerald-600 tracking-tight">{{ formattedUploadedBytes() }}</div>
+        <p class="text-[11px] text-zinc-400 mt-1">New media uploaded</p>
+      </div>
+      <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+        <span class="text-xs font-medium text-zinc-500 block mb-1">Total Deleted</span>
+        <div class="text-2xl font-bold text-rose-600 tracking-tight">{{ formattedDeletedBytes() }}</div>
+        <p class="text-[11px] text-zinc-400 mt-1">Soft-deleted &amp; purged</p>
+      </div>
+      <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+        <span class="text-xs font-medium text-zinc-500 block mb-1">Net Storage Delta</span>
+        <div class="text-2xl font-bold text-zinc-900 tracking-tight">{{ formattedNetDelta() }}</div>
+        <p class="text-[11px] font-medium mt-1" [class.text-emerald-600]="isNetGrowth()" [class.text-rose-600]="!isNetGrowth()">
+          {{ isNetGrowth() ? 'Net Growth' : 'Net Reduction' }}
+        </p>
+      </div>
+      <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+        <span class="text-xs font-medium text-zinc-500 block mb-1">Recycle Bin Purge</span>
+        <div class="text-2xl font-bold text-zinc-900 tracking-tight">11:55 PM</div>
+        <p class="text-[11px] text-zinc-400 mt-1">Nightly physical cleanup</p>
+      </div>
+    }
+    @case ('FILES') {
+      <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+        <span class="text-xs font-medium text-zinc-500 block mb-1">Active Files</span>
+        <div class="text-2xl font-bold text-zinc-900 tracking-tight">{{ latestActiveFiles() | number }}</div>
+        <p class="text-[11px] text-zinc-400 mt-1">Currently in active storage</p>
+      </div>
+      <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+        <span class="text-xs font-medium text-zinc-500 block mb-1">Peak File Count</span>
+        <div class="text-2xl font-bold text-zinc-900 tracking-tight">{{ peakFiles() | number }}</div>
+        <p class="text-[11px] text-zinc-400 mt-1">Maximum files recorded</p>
+      </div>
+      <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+        <span class="text-xs font-medium text-zinc-500 block mb-1">Avg File Size</span>
+        <div class="text-2xl font-bold text-zinc-900 tracking-tight">{{ formatBytes(latestActiveFiles() > 0 ? (analytics.avgStorageBytes / latestActiveFiles()) : 0) }}</div>
+        <p class="text-[11px] text-zinc-400 mt-1">Estimated per asset</p>
+      </div>
+      <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+        <span class="text-xs font-medium text-zinc-500 block mb-1">Total Contributors</span>
+        <div class="text-2xl font-bold text-zinc-900 tracking-tight">{{ totalContributors() || 1 }}</div>
+        <p class="text-[11px] text-zinc-400 mt-1">Contributing users</p>
+      </div>
+    }
+    @case ('CONTRIBUTORS') {
+      <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+        <span class="text-xs font-medium text-zinc-500 block mb-1">Total Contributors</span>
+        <div class="text-2xl font-bold text-zinc-900 tracking-tight">{{ totalContributors() || 1 }}</div>
+        <p class="text-[11px] text-zinc-400 mt-1">Active participants</p>
+      </div>
+      <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+        <span class="text-xs font-medium text-zinc-500 block mb-1">Owner Share</span>
+        <div class="text-2xl font-bold text-zinc-900 tracking-tight">{{ ownerSharePercent() }}%</div>
+        <p class="text-[11px] text-zinc-400 mt-1">Primary account storage</p>
+      </div>
+      <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+        <span class="text-xs font-medium text-zinc-500 block mb-1">Collaborators</span>
+        <div class="text-2xl font-bold text-zinc-900 tracking-tight">{{ collaboratorCount() }}</div>
+        <p class="text-[11px] text-zinc-400 mt-1">Guest &amp; team contributors</p>
+      </div>
+      <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+        <span class="text-xs font-medium text-zinc-500 block mb-1">Active Storage</span>
+        <div class="text-2xl font-bold text-zinc-900 tracking-tight">{{ formatBytes(analytics.avgStorageBytes) }}</div>
+        <p class="text-[11px] text-zinc-400 mt-1">Total combined usage</p>
+      </div>
+    }
+  }
+</div>

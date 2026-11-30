@@ -1,0 +1,54 @@
+<div class="bg-white p-6 rounded-2xl border border-zinc-200 shadow-2xs">
+  <div class="flex items-center justify-between mb-4">
+    <h3 class="text-sm font-semibold text-zinc-900">Top Storage Contributors</h3>
+    <span class="text-xs text-zinc-400">{{ totalCount() || contributors().length }} contributors active</span>
+  </div>
+
+  <div #analyticsContributorsScrollRoot tabindex="0" role="region" aria-labelledby="analytics-contributors-caption" class="max-h-[52vh] overflow-y-auto overflow-x-auto border border-zinc-100 rounded-xl">
+    <table class="w-full text-left text-xs">
+      <caption id="analytics-contributors-caption" class="sr-only">Top storage contributors breakdown</caption>
+      <thead class="sticky top-0 z-10 bg-zinc-50 border-b border-zinc-200 text-zinc-500">
+        <tr>
+          <th scope="col" class="py-2.5 px-3 font-medium">Contributor</th>
+          <th scope="col" class="py-2.5 px-3 font-medium">Role</th>
+          <th scope="col" class="py-2.5 px-3 font-medium">Files</th>
+          <th scope="col" class="py-2.5 px-3 font-medium">Storage</th>
+          <th scope="col" class="py-2.5 px-3 font-medium">Share</th>
+          <th scope="col" class="py-2.5 px-3 font-medium">Cost ({{ currencySymbol() }})</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-zinc-100">
+        @for (c of contributors(); track c.contributorUserId) {
+          <tr class="hover:bg-zinc-50/50">
+            <td class="py-2.5 px-3 font-semibold text-zinc-900 flex items-center gap-2">
+              <app-user-avatar [name]="c.contributorName" [avatarUrl]="c.contributorAvatarUrl" size="sm" tone="dark" [decorative]="true" />
+              <span>{{ c.contributorName }}</span>
+            </td>
+            <td class="py-2.5 px-3 text-zinc-600">
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-medium"
+                [class.bg-zinc-100]="c.role === 'OWNER'" [class.text-zinc-800]="c.role === 'OWNER'"
+                [class.bg-blue-50]="c.role === 'COLLABORATOR'" [class.text-blue-700]="c.role === 'COLLABORATOR'"
+                [class.bg-amber-50]="c.role === 'GUEST'" [class.text-amber-700]="c.role === 'GUEST'">
+                {{ c.role }}
+              </span>
+            </td>
+            <td class="py-2.5 px-3 text-zinc-700">{{ c.fileCount | number }}</td>
+            <td class="py-2.5 px-3 font-medium text-zinc-900">{{ formatBytes(c.storageBytes) }}</td>
+            <td class="py-2.5 px-3 text-zinc-700">{{ c.sharePercentage }}%</td>
+            <td class="py-2.5 px-3 font-bold text-zinc-900">{{ formatCurrency(c.cost) }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+
+    <app-infinite-scroll-trigger
+      [hasMore]="hasMore()"
+      [isLoading]="isLoading()"
+      [isLoadingMore]="isLoadingMore()"
+      [itemCount]="contributors().length"
+      [totalCount]="totalCount()"
+      [scrollContainer]="analyticsContributorsScrollRoot"
+      itemLabel="contributors"
+      (loadMore)="loadMore.emit()" />
+  </div>
+</div>

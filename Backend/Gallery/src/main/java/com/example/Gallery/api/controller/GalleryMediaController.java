@@ -48,15 +48,17 @@ public class GalleryMediaController {
         return ResponseEntity.ok(mediaService.listUserMedia(userId, page, size));
     }
 
-    @GetMapping(value = "/media/{mediaId}", produces = {MediaType.APPLICATION_JSON_VALUE, MediaType.APPLICATION_OCTET_STREAM_VALUE, "image/*", "video/*"})
+    @GetMapping(value = "/media/{mediaId}")
     @Operation(summary = "Get media details or file stream", description = "Get detailed information or download/stream the file.")
     public ResponseEntity<?> getMedia(
             @PathVariable String mediaId,
             @CurrentUserId String userId,
-            @RequestHeader(value = HttpHeaders.ACCEPT, defaultValue = MediaType.APPLICATION_JSON_VALUE) String acceptHeader) {
+            @RequestHeader(value = HttpHeaders.ACCEPT, required = false) String acceptHeader,
+            @RequestHeader(value = HttpHeaders.RANGE, required = false) String rangeHeader,
+            @RequestParam(value = "raw", required = false) Boolean raw) {
         
-        log.info("🔍 Get media {} for user: {} (Accept: {})", mediaId, userId, acceptHeader);
-        return mediaService.getMediaResponse(userId, mediaId, acceptHeader);
+        log.info("🔍 Get media {} for user: {} (Accept: {}, Range: {}, raw: {})", mediaId, userId, acceptHeader, rangeHeader, raw);
+        return mediaService.getMediaResponse(userId, mediaId, acceptHeader, rangeHeader, raw);
     }
 
     @DeleteMapping("/media/{mediaId}")

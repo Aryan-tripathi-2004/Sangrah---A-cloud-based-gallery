@@ -1,6 +1,5 @@
 import { Component, OnInit, inject, ChangeDetectionStrategy, signal, computed, DestroyRef, input } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { switchMap } from 'rxjs/operators';
 
 import { EventService, EventMediaStatus } from '../event.service';
 import { EventApiService } from '../../../core/api/services/event-api.service';
@@ -23,6 +22,7 @@ export class EventTimelineComponent implements OnInit {
 
   readonly sortBy = signal<'newest' | 'oldest'>('newest');
   readonly tokenReady = signal(true);
+  readonly failedImageIds = signal<Set<string>>(new Set());
 
   // Preview modal state
   readonly previewOpen = signal(false);
@@ -74,21 +74,30 @@ export class EventTimelineComponent implements OnInit {
   }
 
   isVideo(item: EventMediaStatus): boolean {
-    return !!(item.mimeType?.startsWith('video/'));
+    if (item.mediaType === 'VIDEO') return true;
+    const mime = (item.mimeType || '').toLowerCase();
+    if (mime.startsWith('video/')) return true;
+    const name = (item.fileName || '').toLowerCase();
+    return /\.(mp4|webm|mov|ogg|m4v|mkv)$/i.test(name);
   }
 
   getMediaUrl(mediaId: string): string {
     return this.api.getEventMediaFile(this.eventId(), mediaId);
   }
 
-  onImageError(event: Event): void {
-    const img = event.target as HTMLImageElement;
-    console.warn('Failed to load image:', img.src);
+  onImageError(event: Event, media?: EventMediaStatus): void {
+    if (media) {
+      this.failedImageIds.update((set) => {
+        const next = new Set(set);
+        next.add(media.mediaId);
+        return next;
+      });
+    }
   }
 
   onMediaError(event: Event): void {
     const el = event.target as HTMLVideoElement;
-    console.warn('Failed to load media:', el?.currentSrc || el?.src);
+    console.warn('Failed to load video media:', el?.currentSrc || el?.src);
   }
 
   onTileClick(event: MouseEvent, media: EventMediaStatus): void {
@@ -123,24 +132,44 @@ export class EventTimelineComponent implements OnInit {
 
   deleteMedia(event: MouseEvent, mediaId: string): void {
     event.stopPropagation();
+
+    // 1. Instant optimistic UI deletion (0ms latency)
+    this.eventService.eventMedia.update((list) => list.filter((m) => m.mediaId !== mediaId));
+    if (this.eventService.serverApprovedCount() !== null) {
+      this.eventService.serverApprovedCount.update((c) => Math.max(0, (c ?? 1) - 1));
+    }
+    this.closePreview();
+
+    // 2. Trigger asynchronous server deletion in background
     const id = this.eventId();
     this.api.deleteEventMedia(id, mediaId).pipe(
-      switchMap(() => this.eventService.loadEventMedia(id, 0, 50, false, 'timeline')),
       takeUntilDestroyed(this.destroyRef)
     ).subscribe({
-      next: () => this.closePreview(),
-      error: (err) => console.error('Failed to delete media:', err)
+      error: (err) => {
+        console.error('Failed to delete media on server:', err);
+        // Only on error, reload state from backend to restore accurate state
+        this.eventService.loadEventMedia(id, 0, 50, false, 'timeline').subscribe();
+      }
     });
   }
 
   onDeleteFromPreview(mediaId: string): void {
+    // 1. Instant optimistic UI deletion (0ms latency)
+    this.eventService.eventMedia.update((list) => list.filter((m) => m.mediaId !== mediaId));
+    if (this.eventService.serverApprovedCount() !== null) {
+      this.eventService.serverApprovedCount.update((c) => Math.max(0, (c ?? 1) - 1));
+    }
+    this.closePreview();
+
+    // 2. Trigger asynchronous server deletion in background
     const id = this.eventId();
     this.api.deleteEventMedia(id, mediaId).pipe(
-      switchMap(() => this.eventService.loadEventMedia(id, 0, 50, false, 'timeline')),
       takeUntilDestroyed(this.destroyRef)
     ).subscribe({
-      next: () => this.closePreview(),
-      error: (err) => console.error('Failed to delete media from preview:', err)
+      error: (err) => {
+        console.error('Failed to delete media from preview on server:', err);
+        this.eventService.loadEventMedia(id, 0, 50, false, 'timeline').subscribe();
+      }
     });
   }
 }

@@ -20,6 +20,7 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -42,21 +43,28 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class AuthenticationFilter implements GlobalFilter, Ordered {
 
-    private static final String INTERNAL_API_PREFIX = "/internal/";
+    private static final String INTERNAL_API_SEGMENT = "/internal/";
+    private static final String INTERNAL_API_SUFFIX = "/internal";
     private static final String HEADER_TOKEN_EXPIRED = "Token-Expired";
 
     private final JwtUtil jwtUtil;
     private final GatewaySecurityProperties securityProperties;
 
     /** Internal header names that only the gateway may set. */
-    @Value("${gateway.security.header.user-id}")
+    @Value("${gateway.security.header.user-id:X-User-Id}")
     private String headerUserId = "X-User-Id";
 
-    @Value("${gateway.security.header.user-email}")
+    @Value("${gateway.security.header.user-email:X-User-Email}")
     private String headerUserEmail = "X-User-Email";
 
-    @Value("${gateway.security.header.user-role}")
-    private String headerUserRole;
+    @Value("${gateway.security.header.user-role:X-User-Role}")
+    private String headerUserRole = "X-User-Role";
+
+    @Value("${gateway.security.header.internal-token:X-Internal-Service-Token}")
+    private String headerInternalToken = "X-Internal-Service-Token";
+
+    @Value("${gateway.security.internal-token:sangrah_internal_service_secret_change_in_prod}")
+    private String internalServiceToken;
 
     @Value("${gateway.security.auth.bearer-prefix}")
     private String bearerPrefix = "Bearer ";
@@ -84,6 +92,7 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
                     headers.remove(headerUserId);
                     headers.remove(headerUserEmail);
                     headers.remove(headerUserRole);
+                    headers.remove(headerInternalToken);
                 })
                 .build();
 
@@ -99,8 +108,8 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
         log.info("🔐 AuthenticationFilter - Normalized Path: {} | Raw Path: {}", path, rawPath);
         log.debug("   Full URI: {}", fullPath);
 
-        // Refuse external ingress to internal-only endpoints (BFLA perimeter guard)
-        if (path.startsWith(INTERNAL_API_PREFIX) || rawPath.startsWith(INTERNAL_API_PREFIX)) {
+        // Refuse external ingress to internal-only endpoints anywhere in path (BFLA perimeter guard)
+        if (containsInternalSegment(path) || containsInternalSegment(rawPath)) {
             log.warn("🚨 External ingress to internal endpoint refused: {}", path);
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "External access to internal endpoints is strictly prohibited.");
         }
@@ -151,6 +160,11 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
                 throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "No role claim in token");
             }
 
+            if ("SYSTEM".equalsIgnoreCase(role) || "INTERNAL".equalsIgnoreCase(role)) {
+                log.warn("🚨 Privileged internal role '{}' cannot be asserted via external JWT", role);
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Role not permitted for external requests");
+            }
+
             // Check if user has required role for the endpoint
             if (!isAuthorized(path, role)) {
                 log.warn("❌ User with role {} not authorized for path: {}", role, path);
@@ -165,12 +179,15 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
 
             log.info("📤 Adding trusted user context headers - userId: {}, email: {}", userId, email);
 
-            // Mutate the sanitized request to append gateway-trusted identity headers
-            ServerHttpRequest enrichedRequest = sanitizedRequest.mutate()
+            // Mutate the sanitized request to append gateway-trusted identity and perimeter headers
+            ServerHttpRequest.Builder requestBuilder = sanitizedRequest.mutate()
                     .header(headerUserId, userId != null ? userId : "")
                     .header(headerUserEmail, email != null ? email : "")
-                    .header(headerUserRole, role != null ? role : "")
-                    .build();
+                    .header(headerUserRole, role);
+            if (internalServiceToken != null && !internalServiceToken.isBlank()) {
+                requestBuilder.header(headerInternalToken, internalServiceToken);
+            }
+            ServerHttpRequest enrichedRequest = requestBuilder.build();
 
             ServerWebExchange enrichedExchange = sanitizedExchange.mutate()
                     .request(enrichedRequest)
@@ -246,6 +263,14 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
         }
         // If route not in map, allow access (permit by default for new routes)
         return true;
+    }
+
+    private boolean containsInternalSegment(String candidatePath) {
+        if (candidatePath == null || candidatePath.isBlank()) {
+            return false;
+        }
+        String lower = candidatePath.toLowerCase(Locale.ROOT);
+        return lower.contains(INTERNAL_API_SEGMENT) || lower.endsWith(INTERNAL_API_SUFFIX);
     }
 
     @Override

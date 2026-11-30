@@ -1,0 +1,35 @@
+<nav
+  id="mobile-primary-menu"
+  aria-label="Mobile"
+  [class]="variant() === 'billing'
+    ? 'md:hidden pb-4 pt-2 border-t border-zinc-100'
+    : 'md:hidden pb-4 pt-2 border-t border-slate-800'">
+  <ul class="flex flex-col gap-1 list-none m-0 p-0">
+    @for (item of links(); track item.route) {
+      <li>
+        <a
+          [routerLink]="item.route"
+          (click)="closeRequested.emit()"
+          routerLinkActive
+          #mobileRla="routerLinkActive"
+          [routerLinkActiveOptions]="{ exact: item.exact }"
+          [attr.aria-current]="mobileRla.isActive ? 'page' : null"
+          [class]="navLinkClassesFn()(mobileRla.isActive, true)">
+          {{ item.label }}
+        </a>
+      </li>
+    }
+    @if (authenticated()) {
+      <li>
+        <button
+          type="button"
+          (click)="closeRequested.emit(); logoutRequested.emit()"
+          [class]="variant() === 'billing'
+            ? 'w-full text-left px-3 py-2 rounded-md text-sm font-medium text-rose-600 hover:bg-rose-50 cursor-pointer'
+            : 'w-full text-left px-3 py-2 rounded-md text-sm font-medium text-rose-400 hover:bg-slate-800 cursor-pointer'">
+          Logout
+        </button>
+      </li>
+    }
+  </ul>
+</nav>

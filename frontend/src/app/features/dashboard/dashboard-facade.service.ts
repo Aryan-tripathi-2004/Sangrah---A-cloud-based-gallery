@@ -1,19 +1,19 @@
 import { Injectable, inject, signal, DestroyRef } from '@angular/core';
 import { forkJoin, of } from 'rxjs';
-import { catchError } from 'rxjs/operators';
+import { catchError, tap } from 'rxjs/operators';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { UserApiService } from '../../core/api/services/user-api.service';
 import { EventApiService } from '../../core/api/services/event-api.service';
 import { GalleryApiService } from '../../core/api/services/gallery-api.service';
-import { BillingService } from '../billing/billing.service';
-import { Event, TimelineGroup } from '../../core/api/models/api.models';
+import { BillingApiService } from '../../core/api/services/billing-api.service';
+import { CostEstimateDTO, Event, TimelineGroup } from '../../core/api/models/api.models';
 
 @Injectable({ providedIn: 'root' })
 export class DashboardFacadeService {
   private readonly userApi = inject(UserApiService);
   private readonly eventApi = inject(EventApiService);
   private readonly galleryApi = inject(GalleryApiService);
-  private readonly billingService = inject(BillingService);
+  private readonly billingApi = inject(BillingApiService);
   private readonly destroyRef = inject(DestroyRef);
 
   readonly userDisplayName = signal<string>('User');
@@ -24,9 +24,7 @@ export class DashboardFacadeService {
   readonly pendingCount = signal<number>(0);
   readonly recentEvents = signal<Event[]>([]);
   readonly isLoading = signal<boolean>(true);
-
-  // Forward signal directly from BillingService
-  readonly costEstimate = this.billingService.costEstimate;
+  readonly costEstimate = signal<CostEstimateDTO | null>(null);
 
   loadDashboardData(): void {
     this.isLoading.set(true);
@@ -38,7 +36,8 @@ export class DashboardFacadeService {
           return of(null);
         })
       ),
-      costEstimate: this.billingService.loadCostEstimate().pipe(
+      costEstimate: this.billingApi.getCostEstimate().pipe(
+        tap((estimate) => this.costEstimate.set(estimate)),
         catchError((err) => {
           console.error('Failed to load cost estimate in dashboard facade:', err);
           return of(null);

@@ -18,14 +18,16 @@ import java.math.BigDecimal;
  * so that {@code @Valid} in the controller triggers proper constraint checking.
  *
  * <ul>
- *   <li>{@code invoiceId}   – billing reference; optional for notification emails.</li>
- *   <li>{@code userId}      – platform user identifier.</li>
- *   <li>{@code userEmail}   – validated RFC-5321 address of the recipient.</li>
- *   <li>{@code amount}      – invoice amount; optional for non-billing emails.</li>
- *   <li>{@code pdfContent}  – optional PDF attachment as a raw byte array.</li>
- *   <li>{@code emailType}   – strongly-typed {@link EmailType} enum (cures String obsession).</li>
- *   <li>{@code subject}     – email subject for generic notification emails.</li>
- *   <li>{@code body}        – email body / message for generic notification emails.</li>
+ *   <li>{@code invoiceId}      – billing reference; optional for notification emails.</li>
+ *   <li>{@code userId}         – platform user identifier.</li>
+ *   <li>{@code userEmail}      – validated RFC-5321 address of the recipient.</li>
+ *   <li>{@code amount}         – invoice amount; optional for non-billing emails.</li>
+ *   <li>{@code pdfContent}     – optional PDF attachment as a raw byte array.</li>
+ *   <li>{@code emailType}      – strongly-typed {@link EmailType} enum (cures String obsession).</li>
+ *   <li>{@code subject}        – email subject for generic notification emails.</li>
+ *   <li>{@code body}           – email body / failure reason payload.</li>
+ *   <li>{@code currencySymbol} – optional currency prefix (e.g. {@code ₹}, {@code $}); defaults via service config.</li>
+ *   <li>{@code paidAt}         – optional ISO-8601 payment timestamp for confirmation emails.</li>
  * </ul>
  */
 public record EmailSendRequest(
@@ -47,5 +49,25 @@ public record EmailSendRequest(
 
         String subject,
 
-        String body
-) {}
+        String body,
+
+        String currencySymbol,
+
+        String paidAt
+) {
+    /**
+     * Backwards-compatible 8-argument constructor preserving existing internal callers.
+     */
+    public EmailSendRequest(
+            String invoiceId,
+            String userId,
+            String userEmail,
+            BigDecimal amount,
+            byte[] pdfContent,
+            EmailType emailType,
+            String subject,
+            String body
+    ) {
+        this(invoiceId, userId, userEmail, amount, pdfContent, emailType, subject, body, null, null);
+    }
+}

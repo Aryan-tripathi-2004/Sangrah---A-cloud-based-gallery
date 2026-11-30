@@ -4,6 +4,24 @@ public enum MediaDomain {
     GALLERY,
     EVENTS,
     EVENT_COVER,
-    PROFILE_AVATAR,
-    MESSAGING
+    PROFILE_PICTURE,
+    PROFILE_AVATAR, // legacy alias
+    MESSAGING;
+
+    public static MediaDomain fromString(String domainStr) {
+        if (domainStr == null) return GALLERY;
+        String upper = domainStr.trim().toUpperCase();
+        if ("PROFILE_PICTURE".equals(upper) || "PROFILE_PICTURES".equals(upper) || "PROFILE_AVATAR".equals(upper)) {
+            return PROFILE_PICTURE;
+        }
+        try {
+            return MediaDomain.valueOf(upper);
+        } catch (IllegalArgumentException e) {
+            return GALLERY;
+        }
+    }
+
+    public boolean isProfilePicture() {
+        return this == PROFILE_PICTURE || this == PROFILE_AVATAR;
+    }
 }

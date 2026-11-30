@@ -14,7 +14,9 @@ public record CostEstimateDTO(
     CurrentMonthDataDTO currentMonthData,
     StorageBreakdownDTO storageBreakdown,
     BigDecimal costPerDay,
-    BigDecimal ratePerGBDay
+    BigDecimal ratePerGBDay,
+    String currency,
+    String currencySymbol
 ) {
     @Builder
     public record CurrentMonthDataDTO(

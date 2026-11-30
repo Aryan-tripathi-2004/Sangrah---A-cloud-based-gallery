@@ -3,66 +3,70 @@ package com.example.Event.infrastructure.client;
 import com.example.Event.infrastructure.client.dto.MediaDeleteResponse;
 import com.example.Event.infrastructure.client.dto.MediaServiceResponse;
 import com.example.Event.shared.enums.MediaDomain;
-import java.util.List;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.List;
+
 @FeignClient(name = "media-service-event", url = "${media.service.url}")
 public interface MediaServiceClient {
 
-    /**
-     * Upload media file to Media Service (for Events domain)
-     */
-    @PostMapping(value = "/api/v1/media/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PostMapping(value = "/internal/api/v1/media/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     MediaServiceResponse uploadMedia(
             @RequestPart("file") MultipartFile file,
             @RequestParam("domain") MediaDomain domain,
             @RequestParam(value = "entityRefId", required = false) String entityRefId,
+            @RequestParam(value = "entityName", required = false) String entityName,
+            @RequestParam(value = "uploaderUserId", required = false) String uploaderUserId,
+            @RequestParam(value = "uploaderName", required = false) String uploaderName,
+            @RequestParam(value = "uploaderRole", required = false) String uploaderRole,
+            @RequestParam(value = "classificationTag", required = false) String classificationTag,
             @RequestHeader("X-User-Id") String userId
     );
 
-    /**
-     * Get media details
-     */
-    @GetMapping(value = "/api/v1/media/{mediaId}", headers = "Accept=application/json")
+    default MediaServiceResponse uploadMedia(
+            MultipartFile file,
+            MediaDomain domain,
+            String entityRefId,
+            String entityName,
+            String uploaderUserId,
+            String uploaderName,
+            String uploaderRole,
+            String userId) {
+        return uploadMedia(file, domain, entityRefId, entityName, uploaderUserId, uploaderName, uploaderRole, null, userId);
+    }
+
+    @GetMapping(value = "/internal/api/v1/media/{mediaId}", headers = "Accept=application/json")
     MediaServiceResponse getMediaDetails(@PathVariable("mediaId") String mediaId);
 
-    /**
-     * Delete media with role delegation
-     */
-    @DeleteMapping("/api/v1/media/{mediaId}")
+    @DeleteMapping("/internal/api/v1/media/{mediaId}")
     MediaDeleteResponse deleteMedia(
             @PathVariable("mediaId") String mediaId,
-            @RequestHeader("X-User-Id") String userId,
-            @RequestHeader(value = "X-User-Role", defaultValue = "SYSTEM") String role
+            @RequestParam("userId") String userId,
+            @RequestParam(value = "deletedByName", required = false) String deletedByName
     );
 
     default MediaDeleteResponse deleteMedia(String mediaId, String userId) {
-        return deleteMedia(mediaId, userId, "SYSTEM");
+        return deleteMedia(mediaId, userId, null);
     }
 
-    /**
-     * Bulk delete media files with role delegation
-     */
-    @DeleteMapping("/api/v1/media/bulk")
-    MediaDeleteResponse deleteMediaBulk(
-            @RequestBody List<String> mediaIds,
-            @RequestHeader("X-User-Id") String userId,
-            @RequestHeader(value = "X-User-Role", defaultValue = "SYSTEM") String role
+    @PostMapping("/internal/api/v1/media/{mediaId}/restore")
+    MediaServiceResponse restoreMedia(
+            @PathVariable("mediaId") String mediaId,
+            @RequestParam("userId") String userId
     );
 
-    default MediaDeleteResponse deleteMediaBulk(List<String> mediaIds, String userId) {
-        return deleteMediaBulk(mediaIds, userId, "SYSTEM");
-    }
+    @DeleteMapping("/internal/api/v1/media/bulk")
+    MediaDeleteResponse deleteMediaBulk(
+            @RequestBody List<String> mediaIds,
+            @RequestParam("userId") String userId
+    );
 
-    /**
-     * Get media file from Media Service
-     */
-    @GetMapping(value = "/api/v1/media/{mediaId}", headers = "Accept=application/octet-stream")
+    @GetMapping(value = "/internal/api/v1/media/{mediaId}", headers = "Accept=application/octet-stream")
     byte[] getMediaFile(
             @PathVariable("mediaId") String mediaId,
-            @RequestHeader("X-User-Id") String userId
+            @RequestHeader(value = "X-User-Id", required = false) String userId
     );
 }

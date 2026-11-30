@@ -1,11 +1,13 @@
 package com.example.Media.api.dto.request;
 
 import com.example.Media.shared.enums.MediaDomain;
+import com.example.Media.shared.enums.UploaderRole;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -46,6 +48,13 @@ public record MediaUploadRequest(
         String checksumSha256,
 
         // Optional: arbitrary key-value pairs for domain-specific context
-        Map<String, Object> metadata
+        Map<String, Object> metadata,
+
+        // Optional extended metadata
+        String entityName,
+        String uploaderUserId,
+        String uploaderName,
+        UploaderRole uploaderRole,
+        List<String> customTags
 
 ) {}

@@ -1,6 +1,5 @@
 package com.example.Gallery.application.service.interfaces;
 
-import com.example.Gallery.api.dto.StorageUsageLedgerDTO;
 import com.example.Gallery.api.dto.response.GalleryMediaListResponse;
 import com.example.Gallery.api.dto.response.MediaDeleteResponse;
 import com.example.Gallery.api.dto.response.MediaItemResponse;
@@ -9,10 +8,6 @@ import com.example.Gallery.api.dto.response.StorageUsageResponse;
 import org.springframework.core.io.Resource;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.data.domain.Page;
-
-import java.time.Instant;
-import java.util.List;
 
 public interface IGalleryMediaService {
     MediaItemResponse uploadMedia(String userId, MultipartFile file);
@@ -25,10 +20,13 @@ public interface IGalleryMediaService {
     MediaItemResponse getMedia(String userId, String mediaId);
     Resource getMediaFile(String userId, String mediaId);
     ResponseEntity<?> getMediaResponse(String userId, String mediaId, String acceptHeader);
+
+    default ResponseEntity<?> getMediaResponse(String userId, String mediaId, String acceptHeader, String rangeHeader, Boolean raw) {
+        return getMediaResponse(userId, mediaId, acceptHeader);
+    }
     MediaDeleteResponse deleteMedia(String userId, String mediaId);
+    void restoreMedia(String mediaId, String userId);
     GalleryMediaListResponse listUserMedia(String userId);
     GalleryMediaListResponse listUserMedia(String userId, int page, int size);
-    List<StorageUsageLedgerDTO> getLedgerEntriesBetweenDates(Instant startDate, Instant endDate);
-    Page<StorageUsageLedgerDTO> getLedgerEntriesBetweenDates(Instant startDate, Instant endDate, int page, int size);
     QuotaResponse getQuota();
 }

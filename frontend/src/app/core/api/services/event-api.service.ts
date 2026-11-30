@@ -17,18 +17,21 @@ import {
   AccessStatusResponse,
   EventPolicies
 } from '../models/api.models';
+import { API_BASE_URL } from '../../config/api.tokens';
+import { AuthService } from '../../auth/auth.service';
 
 @Injectable({ providedIn: 'root' })
 export class EventApiService {
   private readonly http = inject(HttpClient);
-  private readonly baseUrl = 'http://localhost:8080/api/v1';
+  private readonly baseUrl = `${inject(API_BASE_URL)}/api/v1`;
   private readonly platformId = inject(PLATFORM_ID);
+  private readonly authService = inject(AuthService);
 
   private getTokenFromStorage(): string | null {
     if (!isPlatformBrowser(this.platformId)) {
       return null;
     }
-    return localStorage.getItem('token');
+    return this.authService.getToken();
   }
 
   getGlobalEvents(visibility?: string, page?: number, size?: number): Observable<Event[] | any> {
@@ -130,8 +133,8 @@ export class EventApiService {
 
   getMediaFileUrl(mediaId: string): string {
     const token = this.getTokenFromStorage();
-    const url = `${this.baseUrl}/media/${mediaId}`;
-    return token ? `${url}?token=${encodeURIComponent(token)}` : url;
+    const url = `${this.baseUrl}/media/${mediaId}?raw=true`;
+    return token ? `${url}&token=${encodeURIComponent(token)}` : url;
   }
 
   getEventMediaFile(eventId: string, mediaId: string): string {

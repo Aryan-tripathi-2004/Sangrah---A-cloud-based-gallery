@@ -7,12 +7,13 @@ import { User } from '../../core/api/models/api.models';
 import { UserApiService } from '../../core/api/services/user-api.service';
 import { AuthService } from '../../core/auth/auth.service';
 import { LayoutComponent } from '../../shared/layout/layout.component';
+import { UserAvatarComponent } from '../../shared/components/user-avatar/user-avatar.component';
 
 @Component({
   selector: 'app-settings',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, ReactiveFormsModule, FormsModule, RouterLink, LayoutComponent],
+  imports: [CommonModule, ReactiveFormsModule, FormsModule, RouterLink, LayoutComponent, UserAvatarComponent],
   templateUrl: './settings.component.html',
 })
 export class SettingsComponent implements OnInit {

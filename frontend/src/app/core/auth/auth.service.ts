@@ -1,12 +1,12 @@
-import { Injectable, inject, PLATFORM_ID, signal } from '@angular/core';
+import { Injectable, inject, PLATFORM_ID, signal, DestroyRef } from '@angular/core';
 import { toObservable } from '@angular/core/rxjs-interop';
 import { isPlatformBrowser, DOCUMENT } from '@angular/common';
 import { Router } from '@angular/router';
-import { Observable, throwError } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 import { map, catchError, tap, shareReplay, finalize } from 'rxjs/operators';
 import { AuthApiService } from '../api/services/auth-api.service';
 import { UserApiService } from '../api/services/user-api.service';
-import { AuthResponse } from '../api/models/api.models';
+import { AuthResponse, User } from '../api/models/api.models';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -15,6 +15,8 @@ export class AuthService {
   private readonly router = inject(Router);
   private readonly platformId = inject(PLATFORM_ID);
   private readonly document = inject(DOCUMENT);
+  private readonly destroyRef = inject(DestroyRef);
+  private profileLoadInFlight$: Observable<User> | null = null;
 
   private readonly isAuthenticatedSignal = signal<boolean>(this.hasToken());
   public readonly isAuthenticated = this.isAuthenticatedSignal.asReadonly();
@@ -23,6 +25,9 @@ export class AuthService {
   private readonly tokenSignal = signal<string | null>(this.getStoredToken());
   public readonly token = this.tokenSignal.asReadonly();
   public readonly token$ = toObservable(this.tokenSignal);
+
+  public readonly currentUser = this.authApi.currentUser;
+  public readonly currentUser$ = this.authApi.currentUser$;
 
   private refreshInProgress$: Observable<string> | null = null;
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
@@ -96,6 +101,7 @@ export class AuthService {
     this.tokenSignal.set(token);
     this.isAuthenticatedSignal.set(true);
     this.initVisibilityAndNetworkListeners();
+    this.ensureCurrentUserLoaded();
     this.scheduleProactiveRefresh(token);
   }
 
@@ -107,6 +113,7 @@ export class AuthService {
     }
     this.tokenSignal.set(null);
     this.isAuthenticatedSignal.set(false);
+    this.authApi.setCurrentUser(null);
   }
 
   logout(): void {
@@ -165,6 +172,7 @@ export class AuthService {
     this.tokenSignal.set(token);
     this.isAuthenticatedSignal.set(true);
     this.initVisibilityAndNetworkListeners();
+    this.ensureCurrentUserLoaded();
 
     const expiry = this.getTokenExpiryMillis(token);
     const now = Date.now();
@@ -176,6 +184,37 @@ export class AuthService {
       this.scheduleProactiveRefresh(token);
     }
     console.log('🔄 [AuthService] Valid auth state restored from localStorage');
+  }
+
+  /**
+   * Ensure the reactive currentUser signal is populated so navbar and shared views display
+   * the user's latest profile picture and display name across page reloads.
+   */
+  public ensureCurrentUserLoaded(force = false): void {
+    if (!this.isBrowser() || !this.isAuthenticatedSignal()) {
+      return;
+    }
+    if (!force && this.authApi.getCurrentUser()) {
+      return;
+    }
+    if (this.profileLoadInFlight$) {
+      return;
+    }
+    const request$ = this.userApi.getProfile().pipe(
+      shareReplay(1),
+      finalize(() => {
+        if (this.profileLoadInFlight$ === request$) {
+          this.profileLoadInFlight$ = null;
+        }
+      })
+    );
+    this.profileLoadInFlight$ = request$;
+    request$.pipe(
+      catchError((err: unknown) => {
+        console.warn('⚠️ [AuthService] Could not hydrate current user profile:', err);
+        return of(null);
+      })
+    ).subscribe();
   }
 
   /**
@@ -264,6 +303,10 @@ export class AuthService {
 
     windowRef.addEventListener('focus', checkAndRefresh);
     windowRef.addEventListener('online', checkAndRefresh);
+    this.destroyRef.onDestroy(() => {
+      windowRef.removeEventListener('focus', checkAndRefresh);
+      windowRef.removeEventListener('online', checkAndRefresh);
+    });
   }
 
   private getTokenExpiryMillis(token: string): number | null {

@@ -1,6 +1,9 @@
 package com.example.Media.infrastructure.persistence.document;
 
+import com.example.Media.shared.enums.ClassificationTag;
 import com.example.Media.shared.enums.MediaDomain;
+import com.example.Media.shared.enums.MediaType;
+import com.example.Media.shared.enums.UploaderRole;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -8,10 +11,13 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.annotation.Version;
+import org.springframework.data.mongodb.core.index.CompoundIndex;
+import org.springframework.data.mongodb.core.index.CompoundIndexes;
 import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -38,6 +44,11 @@ import java.util.Map;
 @AllArgsConstructor
 @Builder
 @Document(collection = "media")
+@CompoundIndexes({
+    @CompoundIndex(name = "user_active_idx", def = "{'userId': 1, 'deletedAt': 1}"),
+    @CompoundIndex(name = "gc_deleted_storage_idx", def = "{'deletedAt': 1, 'storageKey': 1}"),
+    @CompoundIndex(name = "media_dedup_idx", def = "{'userId': 1, 'domain': 1, 'entityRefId': 1, 'checksumSha256': 1, 'deletedAt': 1}")
+})
 public class MediaDocument {
 
     @Id
@@ -78,6 +89,27 @@ public class MediaDocument {
     @Indexed
     private Instant deletedAt;
 
+    private MediaType mediaType;
+
+    private ClassificationTag classificationTag;
+
+    private String entityName;
+
+    private String uploaderUserId;
+
+    private String uploaderName;
+
+    private UploaderRole uploaderRole;
+
+    private String deletedByUserId;
+
+    private String deletedByName;
+
+    private Instant permanentlyDeletedAt;
+
+    @Indexed
+    private List<String> customTags;
+
     /**
      * Optimistic locking version field managed by Spring Data MongoDB.
      * Automatically incremented on every successful save.
@@ -92,5 +124,13 @@ public class MediaDocument {
 
     public boolean isDeleted() {
         return deletedAt != null;
+    }
+
+    public boolean isPermanentlyDeleted() {
+        return permanentlyDeletedAt != null;
+    }
+
+    public boolean isInRecycleBin() {
+        return deletedAt != null && permanentlyDeletedAt == null && storageKey != null;
     }
 }

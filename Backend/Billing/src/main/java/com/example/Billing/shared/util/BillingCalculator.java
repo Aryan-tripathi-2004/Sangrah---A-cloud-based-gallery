@@ -12,14 +12,43 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
+import java.util.Locale;
 
 @Slf4j
 @Getter
 @Component
 public class BillingCalculator {
 
-    @Value("${billing.storage-rate-per-gb-day}")
+    @Value("${billing.storage-rate-per-gb-day:0.0333333333}")
     private BigDecimal storageRatePerGbDay;
+
+    @Value("${billing.currency:INR}")
+    private String currency;
+
+    @Value("${billing.currency-symbol:₹}")
+    private String configuredCurrencySymbol;
+
+    public String getCurrencySymbol() {
+        if ("USD".equalsIgnoreCase(currency)) {
+            return "$";
+        }
+        if (configuredCurrencySymbol != null && !configuredCurrencySymbol.isBlank()) {
+            return configuredCurrencySymbol;
+        }
+        return "₹";
+    }
+
+    /**
+     * ASCII-safe currency prefix for PDF fonts (such as standard Type1 Helvetica)
+     * that do not contain the Unicode Rupee glyph.
+     */
+    public String getPdfCurrencyPrefix() {
+        if ("USD".equalsIgnoreCase(currency)) {
+            return "$";
+        }
+        String code = (currency != null && !currency.isBlank()) ? currency.trim().toUpperCase(Locale.ROOT) : "INR";
+        return code + " ";
+    }
 
     public static final double BYTES_PER_GB = 1_073_741_824.0;  // 1 GB
 
@@ -57,13 +86,21 @@ public class BillingCalculator {
     /**
      * Calculate cost for GB-days at storage rate
      * @param gbDays GB-days to charge for
-     * @return Cost in dollars
+     * @return Cost in the configured billing currency
      */
     public BigDecimal calculateCost(BigDecimal gbDays) {
         if (gbDays == null || gbDays.compareTo(BigDecimal.ZERO) <= 0) {
-            return BigDecimal.ZERO;
+            return BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP);
         }
-        return gbDays.multiply(storageRatePerGbDay).setScale(2, RoundingMode.HALF_UP);
+        return gbDays.multiply(storageRatePerGbDay).setScale(4, RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal calculateDailyCost(long activeStorageBytes) {
+        if (activeStorageBytes <= 0) {
+            return BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP);
+        }
+        BigDecimal gbAmount = BigDecimal.valueOf(activeStorageBytes).divide(BigDecimal.valueOf(BYTES_PER_GB), 6, RoundingMode.HALF_UP);
+        return gbAmount.multiply(storageRatePerGbDay).setScale(4, RoundingMode.HALF_UP);
     }
 
     /**
@@ -153,13 +190,27 @@ public class BillingCalculator {
     }
 
     /**
-     * Format amount as currency
+     * Format amount as configured billing currency
      */
     public String formatCurrency(BigDecimal amount) {
-        if (amount == null) {
-            return "$0.00";
-        }
-        return String.format("$%.2f", amount.doubleValue());
+        double value = amount != null ? amount.doubleValue() : 0.0;
+        return String.format("%s%.2f", getCurrencySymbol(), value);
+    }
+
+    /**
+     * Format monetary amount safely for standard PDF Type1 fonts.
+     */
+    public String formatCurrencyForPdf(BigDecimal amount) {
+        double value = amount != null ? amount.doubleValue() : 0.0;
+        return String.format("%s%.2f", getPdfCurrencyPrefix(), value);
+    }
+
+    /**
+     * Format unit storage rate safely for standard PDF Type1 fonts.
+     */
+    public String formatRateForPdf(BigDecimal rate) {
+        double value = rate != null ? rate.doubleValue() : 0.0;
+        return String.format("%s%.4f", getPdfCurrencyPrefix(), value);
     }
 
     /**

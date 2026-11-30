@@ -1,6 +1,9 @@
 package com.example.Media.infrastructure.persistence.document;
 
+import com.example.Media.shared.enums.ClassificationTag;
 import com.example.Media.shared.enums.MediaDomain;
+import com.example.Media.shared.enums.MediaType;
+import com.example.Media.shared.enums.UploaderRole;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -8,11 +11,14 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.annotation.Version;
+import org.springframework.data.mongodb.core.index.CompoundIndex;
+import org.springframework.data.mongodb.core.index.CompoundIndexes;
 import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 
 /**
  * MongoDB document that acts as an immutable-by-convention audit ledger for
@@ -36,6 +42,13 @@ import java.time.temporal.ChronoUnit;
 @AllArgsConstructor
 @Builder
 @Document(collection = "storage_usage_ledger")
+@CompoundIndexes({
+    @CompoundIndex(name = "ledger_user_active_start_idx", def = "{'userId': 1, 'endAt': 1, 'startAt': -1}"),
+    @CompoundIndex(name = "ledger_user_start_end_idx", def = "{'userId': 1, 'startAt': 1, 'endAt': 1}"),
+    @CompoundIndex(name = "ledger_user_domain_tag_idx", def = "{'userId': 1, 'domain': 1, 'classificationTag': 1, 'endAt': 1}"),
+    @CompoundIndex(name = "ledger_user_entity_idx", def = "{'userId': 1, 'entityRefId': 1, 'endAt': 1}"),
+    @CompoundIndex(name = "ledger_ref_user_idx", def = "{'domainRefId': 1, 'userId': 1}")
+})
 public class StorageUsageLedgerDocument {
 
     @Id
@@ -60,6 +73,36 @@ public class StorageUsageLedgerDocument {
 
     /** {@code null} while the file is active; set to deletion timestamp when soft-deleted. */
     private Instant endAt;
+
+    @Indexed
+    private MediaType mediaType;
+
+    @Indexed
+    private ClassificationTag classificationTag;
+
+    @Indexed
+    private String entityRefId;
+
+    private String entityName;
+
+    private String fileName;
+
+    private String mimeType;
+
+    @Indexed
+    private String uploaderUserId;
+
+    private String uploaderName;
+
+    private UploaderRole uploaderRole;
+
+    private String deletedByUserId;
+
+    private String deletedByName;
+
+    private Instant permanentlyDeletedAt;
+
+    private List<String> customTags;
 
     private String sourceService;
 

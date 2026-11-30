@@ -12,6 +12,6 @@ public interface IUserService {
     UserWrapperResponse getUserWrapperByEmail(String email);
     UserWrapperResponse findUserWrapper(String id, String email);
     UserDTO updateUser(String userId, UpdateProfileRequest updateRequest);
-    UserDTO uploadAvatar(String userId, MultipartFile file);
+    UserDTO uploadProfilePicture(String userId, MultipartFile file);
     void deleteUser(String userId);
 }

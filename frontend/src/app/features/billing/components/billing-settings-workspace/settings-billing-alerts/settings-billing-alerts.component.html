@@ -1,0 +1,75 @@
+<div class="bg-white p-6 rounded-2xl border border-zinc-200 shadow-2xs space-y-6">
+  <div>
+    <h2 class="text-sm font-bold text-zinc-900">Billing Alerts</h2>
+    <p class="text-xs text-zinc-500 mt-0.5">Get notified about your storage usage and billing costs</p>
+  </div>
+
+  @let formModel = form();
+  <div class="space-y-5 text-xs">
+    <div class="flex items-start justify-between pb-4 border-b border-zinc-100">
+      <div>
+        <span class="font-bold text-zinc-900 block">Storage Usage Alert</span>
+        <span class="text-zinc-500 text-[11px]">Notify when storage usage reaches a set percentage threshold.</span>
+        <div class="flex items-center gap-2 mt-2">
+          @for (pct of [50, 70, 80, 90]; track pct) {
+            <button type="button" (click)="formModel.storageAlertThreshold = pct" class="px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer"
+              [class.bg-zinc-900]="formModel.storageAlertThreshold === pct" [class.text-white]="formModel.storageAlertThreshold === pct"
+              [class.bg-zinc-100]="formModel.storageAlertThreshold !== pct" [class.text-zinc-700]="formModel.storageAlertThreshold !== pct">
+              {{ pct }}%
+            </button>
+          }
+        </div>
+      </div>
+      <input type="checkbox" aria-label="Enable storage usage alert" [(ngModel)]="formModel.storageUsageAlert" class="w-4 h-4 rounded text-zinc-900 mt-1 cursor-pointer" />
+    </div>
+
+    <div class="flex items-start justify-between pb-4 border-b border-zinc-100">
+      <div>
+        <span class="font-bold text-zinc-900 block">Estimated Bill Alert</span>
+        <span class="text-zinc-500 text-[11px]">Notify when the estimated EOM bill reaches a threshold.</span>
+        <div class="flex items-center gap-2 mt-2">
+          @for (amt of [10, 25, 50]; track amt) {
+            <button type="button" (click)="formModel.estimatedBillThreshold = amt" class="px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer"
+              [class.bg-zinc-900]="formModel.estimatedBillThreshold === amt" [class.text-white]="formModel.estimatedBillThreshold === amt"
+              [class.bg-zinc-100]="formModel.estimatedBillThreshold !== amt" [class.text-zinc-700]="formModel.estimatedBillThreshold !== amt">
+              {{ currencySymbol() }}{{ amt }}
+            </button>
+          }
+        </div>
+      </div>
+      <input type="checkbox" aria-label="Enable estimated bill alert" [(ngModel)]="formModel.estimatedBillAlert" class="w-4 h-4 rounded text-zinc-900 mt-1 cursor-pointer" />
+    </div>
+
+    <div class="flex items-center justify-between pb-4 border-b border-zinc-100">
+      <div>
+        <span class="font-bold text-zinc-900 block">Invoice Alert</span>
+        <span class="text-zinc-500 text-[11px]">Notify when a new invoice is generated at cycle close.</span>
+      </div>
+      <input type="checkbox" aria-label="Enable invoice alert" [(ngModel)]="formModel.invoiceAlert" class="w-4 h-4 rounded text-zinc-900 cursor-pointer" />
+    </div>
+
+    <div>
+      <span class="font-bold text-zinc-900 block mb-2">Alert Channels</span>
+      <div class="space-y-2">
+        <label class="flex items-center gap-2 cursor-pointer">
+          <input type="checkbox" [(ngModel)]="formModel.emailAlerts" class="w-4 h-4 rounded text-zinc-900" />
+          <span>Email Notifications</span>
+        </label>
+        <label class="flex items-center gap-2 cursor-pointer">
+          <input type="checkbox" [(ngModel)]="formModel.inAppAlerts" class="w-4 h-4 rounded text-zinc-900" />
+          <span>In-App Notifications</span>
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <div class="pt-4 border-t border-zinc-100 flex items-center justify-between">
+    <button type="button" (click)="saveRequested.emit()" [disabled]="isSaving()"
+      class="px-5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs transition cursor-pointer">
+      {{ isSaving() ? 'Saving...' : 'Save Alert Preferences' }}
+    </button>
+    @if (saveSuccess()) {
+      <span class="text-xs text-emerald-600 font-semibold">Preferences saved successfully!</span>
+    }
+  </div>
+</div>

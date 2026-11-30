@@ -1,0 +1,143 @@
+<div class="space-y-4">
+  @let ev = eventItem();
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div class="flex flex-wrap items-center gap-2 text-xs">
+      <button type="button" (click)="filterChange.emit('ALL')" class="px-3 py-1 rounded-lg font-semibold transition cursor-pointer"
+        [class.bg-zinc-900]="selectedFilter() === 'ALL'" [class.text-white]="selectedFilter() === 'ALL'"
+        [class.bg-zinc-100]="selectedFilter() !== 'ALL'" [class.text-zinc-700]="selectedFilter() !== 'ALL'">
+        All Media ({{ ev.eventImagesCount + ev.eventVideosCount + ev.coversCount }})
+      </button>
+      <button type="button" (click)="filterChange.emit('IMAGE')" class="px-3 py-1 rounded-lg font-medium transition cursor-pointer"
+        [class.bg-zinc-900]="selectedFilter() === 'IMAGE'" [class.text-white]="selectedFilter() === 'IMAGE'"
+        [class.bg-zinc-100]="selectedFilter() !== 'IMAGE'" [class.text-zinc-700]="selectedFilter() !== 'IMAGE'">
+        Images ({{ ev.eventImagesCount }})
+      </button>
+      <button type="button" (click)="filterChange.emit('VIDEO')" class="px-3 py-1 rounded-lg font-medium transition cursor-pointer"
+        [class.bg-zinc-900]="selectedFilter() === 'VIDEO'" [class.text-white]="selectedFilter() === 'VIDEO'"
+        [class.bg-zinc-100]="selectedFilter() !== 'VIDEO'" [class.text-zinc-700]="selectedFilter() !== 'VIDEO'">
+        Videos ({{ ev.eventVideosCount }})
+      </button>
+      <button type="button" (click)="filterChange.emit('COVER')" class="px-3 py-1 rounded-lg font-semibold border transition cursor-pointer"
+        [class.bg-purple-900]="selectedFilter() === 'COVER'" [class.text-white]="selectedFilter() === 'COVER'" [class.border-purple-900]="selectedFilter() === 'COVER'"
+        [class.bg-purple-50]="selectedFilter() !== 'COVER'" [class.text-purple-700]="selectedFilter() !== 'COVER'" [class.border-purple-200]="selectedFilter() !== 'COVER'">
+        Event Covers ({{ ev.coversCount }})
+      </button>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <div class="relative w-48">
+        <input type="text" [ngModel]="searchQuery()" (ngModelChange)="searchChange.emit($event)" aria-label="Search event media" placeholder="Search event media..."
+          class="w-full text-xs pl-7 pr-3 py-1.5 border border-zinc-200 rounded-lg bg-zinc-50/50 focus:bg-white focus:outline-hidden focus:ring-1 focus:ring-zinc-900" />
+        <svg class="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+        </svg>
+      </div>
+      <div class="flex items-center gap-1 bg-zinc-100 p-0.5 rounded-lg shrink-0">
+        <button type="button" (click)="viewModeChange.emit('GRID')" aria-label="Grid view" class="p-1 rounded text-zinc-700 transition cursor-pointer"
+          [class.bg-white]="viewMode() === 'GRID'" [class.shadow-2xs]="viewMode() === 'GRID'">
+          <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+          </svg>
+        </button>
+        <button type="button" (click)="viewModeChange.emit('LIST')" aria-label="List view" class="p-1 rounded text-zinc-700 transition cursor-pointer"
+          [class.bg-white]="viewMode() === 'LIST'" [class.shadow-2xs]="viewMode() === 'LIST'">
+          <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  @if (isLoading() && items().length === 0) {
+    <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 animate-pulse">
+      <div class="aspect-4/3 bg-zinc-100 rounded-xl"></div>
+      <div class="aspect-4/3 bg-zinc-100 rounded-xl"></div>
+      <div class="aspect-4/3 bg-zinc-100 rounded-xl"></div>
+    </div>
+  } @else if (items().length === 0) {
+    <div class="py-12 text-center text-zinc-400 bg-zinc-50 rounded-xl border border-zinc-200">
+      <p class="text-xs font-semibold text-zinc-600">No media found in this event</p>
+      <p class="text-[11px] text-zinc-400 mt-0.5">Upload images or videos to see them rendered here.</p>
+    </div>
+  } @else {
+    <div #eventMediaScrollRoot tabindex="0" role="region" aria-labelledby="event-media-table-caption" class="max-h-[58vh] overflow-y-auto overflow-x-auto pr-1 space-y-3">
+      @if (viewMode() === 'GRID') {
+        <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+          @for (item of items(); track item.id) {
+            <div (click)="mediaSelected.emit(item)" class="group relative bg-zinc-50 rounded-xl overflow-hidden border border-zinc-200 hover:border-zinc-400 transition cursor-pointer shadow-2xs">
+              <div class="aspect-4/3 w-full bg-zinc-100 relative overflow-hidden flex items-center justify-center">
+                @if (item.mediaType === 'VIDEO') {
+                  <video [src]="getMediaUrl(item.id) + '#t=0.1'" preload="metadata" muted playsinline class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200 relative z-10"></video>
+                  <span class="absolute bottom-2 right-2 text-[9px] font-bold text-white bg-black/70 backdrop-blur-xs px-1.5 py-0.5 rounded-md flex items-center gap-1 z-20">▶ Video</span>
+                } @else {
+                  <img [src]="getMediaUrl(item.id)" loading="lazy" (error)="hideOnError($event)" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200 relative z-10" alt="" />
+                }
+                @if (item.classificationTag === 'EVENT_COVER') {
+                  <span class="absolute top-2 left-2 text-[9px] font-bold text-white bg-purple-700/90 backdrop-blur-xs px-2 py-0.5 rounded-full shadow-xs z-20">Cover</span>
+                }
+              </div>
+              <div class="p-2.5">
+                <p class="text-xs font-semibold text-zinc-900 truncate">{{ item.fileName }}</p>
+                <p class="text-[11px] text-zinc-500 mt-0.5">{{ formatBytes(item.sizeBytes) }} • {{ item.uploaderRole || 'OWNER' }}</p>
+              </div>
+            </div>
+          }
+        </div>
+      } @else {
+        <div class="border border-zinc-200 rounded-xl">
+          <table class="w-full text-left text-xs">
+            <caption id="event-media-table-caption" class="sr-only">Event media assets list</caption>
+            <thead class="sticky top-0 z-10 bg-zinc-50 border-b border-zinc-200 text-zinc-500 font-semibold">
+              <tr>
+                <th scope="col" class="py-2.5 px-3">Media</th>
+                <th scope="col" class="py-2.5 px-3">Type</th>
+                <th scope="col" class="py-2.5 px-3">Size</th>
+                <th scope="col" class="py-2.5 px-3">Uploader</th>
+                <th scope="col" class="py-2.5 px-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-zinc-100 text-zinc-700">
+              @for (item of items(); track item.id) {
+                <tr (click)="mediaSelected.emit(item)" class="hover:bg-zinc-50/70 transition cursor-pointer">
+                  <td class="py-2.5 px-3 flex items-center gap-2.5 font-medium text-zinc-900">
+                    <div class="w-8 h-8 rounded-md bg-zinc-100 border border-zinc-200 overflow-hidden shrink-0 flex items-center justify-center relative">
+                      @if (item.mediaType === 'VIDEO') {
+                        <video [src]="getMediaUrl(item.id) + '#t=0.1'" preload="metadata" muted playsinline class="w-full h-full object-cover relative z-10"></video>
+                      } @else {
+                        <img [src]="getMediaUrl(item.id)" loading="lazy" (error)="hideOnError($event)" class="w-full h-full object-cover relative z-10" alt="" />
+                      }
+                    </div>
+                    <span class="truncate max-w-[200px]">{{ item.fileName }}</span>
+                    @if (item.classificationTag === 'EVENT_COVER') {
+                      <span class="text-[9px] font-bold text-purple-700 bg-purple-50 border border-purple-200 px-1.5 py-0.2 rounded-xs">Cover</span>
+                    }
+                  </td>
+                  <td class="py-2.5 px-3 text-zinc-600">{{ item.mediaType }}</td>
+                  <td class="py-2.5 px-3 font-semibold text-zinc-900">{{ formatBytes(item.sizeBytes) }}</td>
+                  <td class="py-2.5 px-3 text-zinc-600">
+                    <div class="flex items-center gap-2">
+                      <app-user-avatar [name]="item.uploaderName || 'Owner'" [avatarUrl]="item.uploaderAvatarUrl" size="xs" tone="dark" [decorative]="true" />
+                      <span class="truncate">{{ item.uploaderName || 'Owner' }} ({{ item.uploaderRole || 'OWNER' }})</span>
+                    </div>
+                  </td>
+                  <td class="py-2.5 px-3 text-right text-zinc-400 font-medium">Details →</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+
+      <app-infinite-scroll-trigger
+        [hasMore]="hasMore()"
+        [isLoading]="isLoading()"
+        [isLoadingMore]="isLoadingMore()"
+        [itemCount]="items().length"
+        [totalCount]="totalCount()"
+        [scrollContainer]="eventMediaScrollRoot"
+        itemLabel="media items"
+        (loadMore)="loadMore.emit()" />
+    </div>
+  }
+</div>

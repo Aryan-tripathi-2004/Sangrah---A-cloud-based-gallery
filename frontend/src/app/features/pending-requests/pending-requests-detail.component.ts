@@ -7,12 +7,13 @@ import { map, filter, switchMap, catchError } from 'rxjs/operators';
 import { EventApiService } from '../../core/api/services/event-api.service';
 import { Event, AccessRequestResponse } from '../../core/api/models/api.models';
 import { LayoutComponent } from '../../shared/layout/layout.component';
+import { UserAvatarComponent } from '../../shared/components/user-avatar/user-avatar.component';
 
 @Component({
   selector: 'app-pending-requests-detail',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, RouterLink, LayoutComponent],
+  imports: [CommonModule, RouterLink, LayoutComponent, UserAvatarComponent],
   templateUrl: './pending-requests-detail.component.html',
 })
 export class PendingRequestsDetailComponent implements OnInit {

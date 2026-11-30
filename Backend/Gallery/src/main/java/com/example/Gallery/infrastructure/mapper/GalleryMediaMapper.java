@@ -1,7 +1,5 @@
 package com.example.Gallery.infrastructure.mapper;
 
-import com.example.Gallery.api.dto.request.GalleryMediaRequest;
-import com.example.Gallery.api.dto.response.GalleryMediaResponse;
 import com.example.Gallery.api.dto.response.MediaItemResponse;
 import com.example.Gallery.infrastructure.persistence.document.GalleryMediaDocument;
 import org.mapstruct.InjectionStrategy;
@@ -18,19 +16,6 @@ import java.time.ZoneOffset;
     injectionStrategy = InjectionStrategy.CONSTRUCTOR,
     unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface GalleryMediaMapper {
-
-    @Mapping(target = "mediaId", source = "id")
-    @Mapping(target = "ownerId", source = "ownerUserId")
-    @Mapping(target = "fileName", source = "originalFileName")
-    @Mapping(target = "mediaType", source = "type")
-    @Mapping(target = "fileSize", source = "sizeBytes")
-    @Mapping(target = "storagePath", source = "storageKey")
-    GalleryMediaResponse toResponse(GalleryMediaDocument document);
-
-    @Mapping(target = "originalFileName", source = "fileName")
-    @Mapping(target = "type", source = "mediaType")
-    @Mapping(target = "sizeBytes", source = "fileSize")
-    GalleryMediaDocument toDocument(GalleryMediaRequest request);
 
     @Mapping(target = "id", source = "id")
     @Mapping(target = "visibilityStatus", source = "visibility")

@@ -1,8 +1,12 @@
 package com.example.Media.api.dto.response;
 
+import com.example.Media.shared.enums.ClassificationTag;
 import com.example.Media.shared.enums.MediaDomain;
+import com.example.Media.shared.enums.MediaType;
+import com.example.Media.shared.enums.UploaderRole;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -36,13 +40,24 @@ public record MediaResponse(
         String originalFileName,
         String mimeType,
         Long sizeBytes,
-        String storageKey,
         String checksumSha256,
         Map<String, Object> metadata,
         Instant uploadedAt,
         Instant createdAt,
 
         /** Derived lifecycle indicator: {@code "ACTIVE"} while live, {@code "DELETED"} after soft-delete. */
-        String status
+        String status,
+
+        MediaType mediaType,
+        ClassificationTag classificationTag,
+        String entityName,
+        String uploaderUserId,
+        String uploaderName,
+        UploaderRole uploaderRole,
+        String deletedByUserId,
+        String deletedByName,
+        Instant deletedAt,
+        Instant permanentlyDeletedAt,
+        List<String> customTags
 
 ) {}

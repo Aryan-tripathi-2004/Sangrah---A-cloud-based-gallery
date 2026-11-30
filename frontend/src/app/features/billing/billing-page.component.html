@@ -1,90 +1,107 @@
-<app-layout>
-  <div class="max-w-7xl mx-auto px-4 py-8">
-    <!-- Page Title -->
-    <div class="mb-8">
-      <h1 class="text-3xl font-bold text-slate-100">💰 Billing</h1>
-      <p class="text-slate-400 mt-2">Manage your invoices, payments, and billing settings</p>
-    </div>
-
-    <!-- Error Message -->
-    @if (error(); as err) {
-      <div class="mb-6 bg-red-500/10 border border-red-500/30 text-red-400 p-4 rounded-lg flex justify-between items-center">
-        <span>{{ err }}</span>
-        <button (click)="dismissError()" class="text-red-400 hover:text-red-300 text-xl">✕</button>
-      </div>
-    }
-
-    <!-- Loading State -->
-    @if (loading()) {
-      <div class="text-center py-12">
-        <div class="text-slate-400">Loading...</div>
-      </div>
-    }
-
-    <!-- Tab Navigation -->
-    <div class="mb-8 border-b border-slate-700">
-      <div class="flex gap-4 overflow-x-auto">
-        @for (tab of tabs; track tab.id) {
+<app-layout variant="billing" [showFooter]="false">
+  <div class="flex min-h-[calc(100vh-4rem)] w-full bg-[#f8fafc] text-zinc-900">
+    <!-- Flush Full-Height Left Sidebar -->
+    <aside class="w-64 shrink-0 bg-white border-r border-zinc-200 flex flex-col justify-between p-4 select-none min-h-[calc(100vh-4rem)] sticky top-16 h-[calc(100vh-4rem)]">
+      <!-- Top 7 Nav Items -->
+      <nav aria-label="Billing sections" class="space-y-1">
+        @for (item of sidebarItems; track item.id) {
           <button
-          [ngClass]="{
-            'text-blue-400 border-b-2 border-blue-500': activeTab() === tab.id,
-            'text-slate-400 hover:text-slate-300': activeTab() !== tab.id
-          }"
-            class="px-4 py-3 font-semibold whitespace-nowrap transition-colors"
-            (click)="switchTab(tab.id)">
-            {{ tab.label }}
+            type="button"
+            (click)="setView(item.id)"
+            class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer text-left"
+            [class.bg-zinc-900]="activeView() === item.id"
+            [class.text-white]="activeView() === item.id"
+            [class.shadow-xs]="activeView() === item.id"
+            [class.text-zinc-600]="activeView() !== item.id"
+            [class.hover:bg-zinc-100]="activeView() !== item.id"
+            [class.hover:text-zinc-900]="activeView() !== item.id">
+            <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" [attr.d]="item.icon" />
+            </svg>
+            <span>{{ item.label }}</span>
           </button>
         }
+      </nav>
+
+      <!-- Bottom Pay-As-You-Go Card -->
+      <div class="bg-zinc-50 rounded-2xl border border-zinc-200/80 p-4 space-y-3 mt-4">
+        <div class="flex items-center gap-2.5">
+          <div class="w-7 h-7 rounded-lg bg-white border border-zinc-200 text-zinc-900 flex items-center justify-center font-bold text-xs shadow-2xs">
+            ☁
+          </div>
+          <div>
+            <h4 class="text-xs font-bold text-zinc-900">Pay-As-You-Go</h4>
+            <p class="text-[11px] text-zinc-500 font-medium">{{ formattedSidebarRate() }}</p>
+          </div>
+        </div>
+
+        <div class="space-y-1 text-[11px]">
+          <div class="flex justify-between text-zinc-500 font-medium">
+            <span>Free Tier (0 GB)</span>
+            <span>0 / 0 GB</span>
+          </div>
+          <div class="w-full bg-zinc-200/70 rounded-full h-1.5 overflow-hidden">
+            <div class="bg-zinc-900 h-full rounded-full" style="width: 100%"></div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          (click)="setView('settings')"
+          class="w-full py-2 text-center text-xs font-semibold text-zinc-700 hover:text-zinc-900 bg-white hover:bg-zinc-100 border border-zinc-200 rounded-xl transition shadow-2xs cursor-pointer">
+          Configure Cost Alerts →
+        </button>
       </div>
-    </div>
+    </aside>
 
-    <!-- Tab Content -->
-    <div class="space-y-6">
-      <!-- Dashboard Tab -->
-      @if (activeTab() === 'dashboard') {
+    <!-- Full-Width Main Content Area -->
+    <section class="flex-1 min-w-0 p-6 lg:p-8 overflow-x-clip bg-[#f8fafc]">
+      <!-- Shared Billing Workspace Header & Global Date Range Selector -->
+      <div class="flex flex-wrap items-center justify-between gap-4 mb-5">
         <div>
-          <app-billing-summary />
+          <div class="flex items-center gap-3">
+            <h1 class="text-2xl font-bold tracking-tight text-zinc-900">{{ getViewTitle() }}</h1>
+            @if (activeView() === 'overview') {
+              <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
+                <span class="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse"></span> LIVE
+              </span>
+            }
+          </div>
+          <p class="text-sm text-zinc-500 mt-0.5">{{ getViewSubtitle() }}</p>
         </div>
+
+        @if (showDateRangePicker()) {
+          <app-date-range-picker
+            [value]="selectedDateRange()"
+            [userCreatedAt]="accountCreatedAt()"
+            (rangeChange)="onRangeChange($event)">
+          </app-date-range-picker>
+        }
+      </div>
+
+      @switch (activeView()) {
+        @case ('overview') {
+          <app-billing-overview [dateRange]="selectedDateRange()" (navigateTab)="setView($event)"></app-billing-overview>
+        }
+        @case ('explorer') {
+          <app-storage-explorer [dateRange]="selectedDateRange()"></app-storage-explorer>
+        }
+        @case ('analytics') {
+          <app-usage-analytics [dateRange]="selectedDateRange()"></app-usage-analytics>
+        }
+        @case ('events') {
+          <app-events-contributors [dateRange]="selectedDateRange()"></app-events-contributors>
+        }
+        @case ('activity') {
+          <app-activity-logs [dateRange]="selectedDateRange()"></app-activity-logs>
+        }
+        @case ('invoices') {
+          <app-invoices-billing [dateRange]="selectedDateRange()"></app-invoices-billing>
+        }
+        @case ('settings') {
+          <app-billing-settings-workspace></app-billing-settings-workspace>
+        }
       }
-
-      <!-- Invoices Tab -->
-      @if (activeTab() === 'invoices') {
-        <div>
-          <app-invoice-list
-            (invoiceSelected)="openInvoiceDetail($event)"
-            (payInvoice)="onPayInvoice($event)" />
-        </div>
-      }
-
-      <!-- Payments Tab -->
-      @if (activeTab() === 'payments') {
-        <div>
-          <app-payment-history />
-        </div>
-      }
-
-      <!-- Settings Tab -->
-      @if (activeTab() === 'settings') {
-        <div>
-          <app-billing-settings />
-        </div>
-      }
-    </div>
-
-    <!-- Invoice Detail Modal -->
-    @if (showInvoiceModal() && selectedInvoice(); as invoice) {
-      <app-invoice-detail-modal
-        [invoice]="invoice"
-        (closeModal)="closeInvoiceModal()"
-        (payInvoice)="onPayInvoice($event)" />
-    }
-
-    <!-- Stripe Payment Modal -->
-    @if (showStripeModal() && stripeInvoiceId(); as id) {
-      <app-stripe-payment-modal
-        [invoiceId]="id"
-        (closeModal)="onStripeModalClose()"
-        (paymentSuccess)="onStripePaymentSuccess()" />
-    }
+    </section>
   </div>
 </app-layout>

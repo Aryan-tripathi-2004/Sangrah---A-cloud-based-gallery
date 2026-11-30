@@ -8,11 +8,13 @@ export interface EventMediaStatus {
   mediaId: string;
   fileName: string;
   mimeType?: string;
+  mediaType?: 'IMAGE' | 'VIDEO';
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   uploadedAt: string;
   reason?: string;
   uploaderId?: string;
   uploaderName?: string;
+  uploaderAvatarUrl?: string;
 }
 
 export interface UploadProgress {
@@ -34,11 +36,13 @@ interface EventMediaPayloadItem {
   fileName?: string;
   mimeType?: string;
   mime_type?: string;
+  mediaType?: string;
   status?: 'PENDING' | 'APPROVED' | 'REJECTED';
   uploadedAt: string;
   uploaderUserId?: string;
   uploaderId?: string;
   uploaderName?: string;
+  uploaderAvatarUrl?: string;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -100,14 +104,23 @@ export class EventService {
             ? m.uploaderName 
             : undefined;
 
+          const mime = m.mimeType || m.mime_type || undefined;
+          const name = m.originalFileName || m.fileName || m.id || m.mediaId || 'media';
+          const isVideo = (m.mediaType && m.mediaType.toUpperCase() === 'VIDEO')
+            || (mime && mime.toLowerCase().startsWith('video/'))
+            || /\.(mp4|webm|mov|ogg|m4v|mkv)$/i.test(name);
+          const mediaType: 'IMAGE' | 'VIDEO' = isVideo ? 'VIDEO' : 'IMAGE';
+
           return {
             mediaId: m.id || m.mediaId || '',
-            fileName: m.originalFileName || m.fileName || m.id || m.mediaId || 'media',
-            mimeType: m.mimeType || m.mime_type || undefined,
+            fileName: name,
+            mimeType: mime,
+            mediaType: mediaType as 'IMAGE' | 'VIDEO',
             status: m.status || 'PENDING',
             uploadedAt: m.uploadedAt || new Date().toISOString(),
             uploaderId: uploaderId,
             uploaderName: uploaderName,
+            uploaderAvatarUrl: m.uploaderAvatarUrl,
           };
         });
       }),

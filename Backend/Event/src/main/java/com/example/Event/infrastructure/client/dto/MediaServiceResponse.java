@@ -18,13 +18,14 @@ public record MediaServiceResponse(
         String originalFileName,
         String mimeType,
         Long sizeBytes,
-        String storageKey,
         String checksumSha256,
         JsonNode metadata,
         Instant uploadedAt,
         Instant createdAt,
         String status,
-        String title
+        String title,
+        String mediaType,
+        String classificationTag
 ) {
     public String resolvedMediaId() {
         if (id != null && !id.isBlank()) {

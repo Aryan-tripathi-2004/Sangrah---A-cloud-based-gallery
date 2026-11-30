@@ -26,12 +26,21 @@ public interface EventCollaboratorMapper {
 
     @Mapping(target = "email", source = "email")
     @Mapping(target = "displayName", source = "displayName")
+    @Mapping(target = "avatarUrl", source = "avatarUrl")
     CollaboratorResponse toResponse(
             EventDocument.EventCollaborator collaborator,
             String email,
-            String displayName);
+            String displayName,
+            String avatarUrl);
+
+    default CollaboratorResponse toResponse(
+            EventDocument.EventCollaborator collaborator,
+            String email,
+            String displayName) {
+        return toResponse(collaborator, email, displayName, null);
+    }
 
     default CollaboratorResponse toResponse(EventDocument.EventCollaborator collaborator, String email) {
-        return toResponse(collaborator, email, collaborator != null ? collaborator.getUserId() : null);
+        return toResponse(collaborator, email, null, null);
     }
 }

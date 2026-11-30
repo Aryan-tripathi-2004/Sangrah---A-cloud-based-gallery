@@ -1,0 +1,44 @@
+<div class="space-y-6">
+  <!-- Activity Filter Pills -->
+  <div class="flex items-center gap-1.5 overflow-x-auto pb-2 border-b border-zinc-200" role="tablist" aria-label="Activity filter categories">
+    @for (pill of pills; track pill.id) {
+      <button
+        type="button"
+        role="tab"
+        [attr.aria-selected]="selectedPill() === pill.id"
+        (click)="pillChange.emit(pill.id)"
+        class="px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition cursor-pointer"
+        [class.bg-zinc-900]="selectedPill() === pill.id"
+        [class.text-white]="selectedPill() === pill.id"
+        [class.text-zinc-600]="selectedPill() !== pill.id"
+        [class.hover:bg-zinc-100]="selectedPill() !== pill.id">
+        {{ pill.label }}
+      </button>
+    }
+  </div>
+
+  @if (summaryCards().length > 0) {
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+      @for (card of summaryCards(); track card.key) {
+        <div
+          class="bg-white p-4 rounded-xl border border-zinc-200 shadow-2xs flex items-center gap-3"
+          [class.col-span-2]="card.colSpanTwo">
+          <div
+            [class]="'rounded-lg flex items-center justify-center font-bold ' + card.iconClasses + (card.colSpanTwo ? ' w-10 h-10 text-lg' : ' w-8 h-8')"
+            aria-hidden="true">
+            {{ card.icon }}
+          </div>
+          <div>
+            <span class="text-xs text-zinc-500 font-medium block">{{ card.label }}</span>
+            <span [class]="card.colSpanTwo ? 'text-base font-bold text-zinc-900' : 'text-sm font-bold text-zinc-900'">
+              {{ card.value }}
+            </span>
+            @if (card.sublabel) {
+              <span class="text-[10px] text-zinc-400 block">{{ card.sublabel }}</span>
+            }
+          </div>
+        </div>
+      }
+    </div>
+  }
+</div>

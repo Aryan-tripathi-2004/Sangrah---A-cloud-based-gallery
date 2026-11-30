@@ -7,10 +7,7 @@ import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 
-import lombok.AllArgsConstructor;
 import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
 
 @FeignClient(
         name = "email-service",
@@ -25,7 +22,10 @@ public interface EmailServiceClient {
         String userEmail,
         BigDecimal amount,
         byte[] pdfContent,
-        String emailType
+        String emailType,
+        String body,
+        String currencySymbol,
+        String paidAt
     ) {}
 
     @PostMapping(

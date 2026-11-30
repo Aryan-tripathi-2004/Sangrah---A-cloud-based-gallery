@@ -7,6 +7,7 @@ import com.example.Email.shared.enums.EmailStatus;
 import jakarta.mail.internet.MimeMessage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.scheduling.annotation.Async;
@@ -25,6 +26,8 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class AsyncEmailSender implements IAsyncEmailSender {
 
+    private static final int MAX_STATUS_UPDATE_ATTEMPTS = 3;
+
     private final JavaMailSender mailSender;
     private final EmailLogRepository emailLogRepository;
 
@@ -34,23 +37,7 @@ public class AsyncEmailSender implements IAsyncEmailSender {
     @Override
     @Async("emailTaskExecutor")
     public void sendHtmlEmailAsync(String emailLogId, String fromEmail, String fromName, String toEmail, String subject, String htmlContent) {
-        log.info("🚀 [ASYNC SENDER] Offloading HTML email dispatch for log {} to {} on thread: {}",
-                emailLogId, toEmail, Thread.currentThread().getName());
-        try {
-            MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-            helper.setFrom(fromEmail, fromName);
-            helper.setTo(toEmail);
-            helper.setSubject(subject);
-            helper.setText(htmlContent, true);
-
-            mailSender.send(message);
-            log.info("✅ [ASYNC SENDER] Asynchronous email dispatch succeeded for log ID {}: to={}", emailLogId, toEmail);
-            updateEmailStatus(emailLogId, EmailStatus.SENT, null);
-        } catch (Exception e) {
-            log.error("❌ [ASYNC SENDER] Asynchronous email dispatch failed for {}: {}", toEmail, e.getMessage(), e);
-            updateEmailStatus(emailLogId, EmailStatus.FAILED, e.getMessage());
-        }
+        dispatchMimeMessage(emailLogId, fromEmail, fromName, toEmail, subject, htmlContent, null, null);
     }
 
     /**
@@ -67,8 +54,21 @@ public class AsyncEmailSender implements IAsyncEmailSender {
             String htmlContent,
             String attachmentFilename,
             byte[] attachmentBytes) {
-        log.info("🚀 [ASYNC SENDER] Offloading attachment email dispatch for log {} to {} on thread: {}",
-                emailLogId, toEmail, Thread.currentThread().getName());
+        dispatchMimeMessage(emailLogId, fromEmail, fromName, toEmail, subject, htmlContent, attachmentFilename, attachmentBytes);
+    }
+
+    private void dispatchMimeMessage(
+            String emailLogId,
+            String fromEmail,
+            String fromName,
+            String toEmail,
+            String subject,
+            String htmlContent,
+            String attachmentFilename,
+            byte[] attachmentBytes) {
+        boolean hasAttachment = attachmentBytes != null && attachmentBytes.length > 0;
+        log.info("🚀 [ASYNC SENDER] Offloading {} email dispatch for log {} to {} on thread: {}",
+                hasAttachment ? "attachment" : "HTML", emailLogId, toEmail, Thread.currentThread().getName());
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
@@ -77,32 +77,63 @@ public class AsyncEmailSender implements IAsyncEmailSender {
             helper.setSubject(subject);
             helper.setText(htmlContent, true);
 
-            if (attachmentBytes != null && attachmentBytes.length > 0) {
-                helper.addAttachment(attachmentFilename, () -> new ByteArrayInputStream(attachmentBytes));
+            if (hasAttachment) {
+                String safeFilename = (attachmentFilename != null && !attachmentFilename.isBlank())
+                        ? attachmentFilename
+                        : "attachment.pdf";
+                helper.addAttachment(safeFilename, () -> new ByteArrayInputStream(attachmentBytes));
             }
 
             mailSender.send(message);
-            log.info("✅ [ASYNC SENDER] Attachment email dispatch succeeded for log ID {}: to={}", emailLogId, toEmail);
+            log.info("✅ [ASYNC SENDER] Email dispatch succeeded for log ID {}: to={}", emailLogId, toEmail);
             updateEmailStatus(emailLogId, EmailStatus.SENT, null);
         } catch (Exception e) {
-            log.error("❌ [ASYNC SENDER] Attachment email dispatch failed for {}: {}", toEmail, e.getMessage(), e);
+            log.error("❌ [ASYNC SENDER] Email dispatch failed for log ID {} ({}): {}",
+                    emailLogId, toEmail, e.getMessage(), e);
             updateEmailStatus(emailLogId, EmailStatus.FAILED, e.getMessage());
         }
     }
 
     private void updateEmailStatus(String emailLogId, EmailStatus status, String errorMessage) {
-        try {
-            Optional<EmailLogDocument> logOpt = emailLogRepository.findById(emailLogId);
-            if (logOpt.isPresent()) {
+        if (emailLogId == null || emailLogId.isBlank()) {
+            log.warn("⚠️ [ASYNC SENDER] Cannot update delivery status {} with blank emailLogId", status);
+            return;
+        }
+
+        for (int attempt = 1; attempt <= MAX_STATUS_UPDATE_ATTEMPTS; attempt++) {
+            try {
+                Optional<EmailLogDocument> logOpt = findLogDocument(emailLogId);
+                if (logOpt.isEmpty()) {
+                    log.warn("⚠️ [ASYNC SENDER] Email log record not found for id={}; status {} could not be persisted",
+                            emailLogId, status);
+                    return;
+                }
+
                 EmailLogDocument logDoc = logOpt.get();
                 logDoc.setStatus(status);
-                logDoc.setSentAt(EmailStatus.SENT.equals(status) ? Instant.now() : null);
-                logDoc.setFailureReason(errorMessage);
+                if (EmailStatus.SENT.equals(status)) {
+                    logDoc.setSentAt(Instant.now());
+                    logDoc.setFailureReason(null);
+                    logDoc.setAttachmentBytes(null);
+                } else {
+                    logDoc.setFailureReason(errorMessage);
+                }
+
                 emailLogRepository.save(logDoc);
                 log.debug("📝 [ASYNC SENDER] Email delivery status updated to {} for log: {}", status, emailLogId);
+                return;
+            } catch (OptimisticLockingFailureException ex) {
+                log.warn("⚠️ [ASYNC SENDER] Optimistic lock conflict updating status for {} (attempt {}/{})",
+                        emailLogId, attempt, MAX_STATUS_UPDATE_ATTEMPTS);
+            } catch (Exception ex) {
+                log.error("⚠️ [ASYNC SENDER] Failed to update delivery status for {}: {}", emailLogId, ex.getMessage());
+                return;
             }
-        } catch (Exception ex) {
-            log.error("⚠️ [ASYNC SENDER] Failed to update delivery status for {}: {}", emailLogId, ex.getMessage());
         }
+    }
+
+    private Optional<EmailLogDocument> findLogDocument(String emailLogId) {
+        return emailLogRepository.findByEmailId(emailLogId)
+                .or(() -> emailLogRepository.findById(emailLogId));
     }
 }

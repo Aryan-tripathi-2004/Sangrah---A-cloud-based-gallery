@@ -2,9 +2,12 @@ package com.example.Event.application.service.impl;
 
 import com.example.Event.api.dto.response.EventParticipantsResponse;
 import com.example.Event.api.dto.response.ParticipantResponse;
+import com.example.Event.application.service.interfaces.IEventActivityLogService;
 import com.example.Event.application.service.interfaces.IEventParticipantService;
+import com.example.Event.infrastructure.client.UserIntegrationService;
 import com.example.Event.infrastructure.mapper.EventParticipantMapper;
 import com.example.Event.infrastructure.persistence.document.EventAccessRequestDocument;
+import com.example.Event.infrastructure.persistence.document.EventActivityLogDocument;
 import com.example.Event.infrastructure.persistence.document.EventDocument;
 import com.example.Event.infrastructure.persistence.repository.EventAccessRequestRepository;
 import com.example.Event.infrastructure.persistence.repository.EventRepository;
@@ -19,6 +22,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -31,6 +35,8 @@ public class EventParticipantServiceImpl implements IEventParticipantService {
     private final EventRepository eventRepository;
     private final EventAccessRequestRepository accessRequestRepository;
     private final EventParticipantMapper participantMapper;
+    private final IEventActivityLogService activityLogService;
+    private final UserIntegrationService userIntegrationService;
 
     @Override
     public EventParticipantsResponse listParticipants(String eventId, String requesterUserId) {
@@ -148,5 +154,17 @@ public class EventParticipantServiceImpl implements IEventParticipantService {
                 log.info("🚫 Removed user {} from collaborator list in event {}", participantUserId, eventId);
             }
         }
+
+        activityLogService.logActivity(EventActivityLogDocument.builder()
+                .eventId(eventId)
+                .eventTitle(event.getTitle())
+                .ownerUserId(event.getOwnerUserId())
+                .actorUserId(requesterUserId)
+                .actorName(userIntegrationService.getUserDisplayName(requesterUserId))
+                .actorRole("OWNER")
+                .actionType("GUEST_REMOVED")
+                .details("Participant removed: " + userIntegrationService.getUserDisplayName(participantUserId))
+                .timestamp(Instant.now())
+                .build());
     }
 }

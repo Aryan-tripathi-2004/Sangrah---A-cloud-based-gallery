@@ -12,10 +12,7 @@ import org.springframework.web.multipart.MultipartFile;
 @FeignClient(name = "media-service", url = "${media.service.url}")
 public interface MediaServiceClient {
 
-    /**
-     * Upload media file to Media Service
-     */
-    @PostMapping(value = "/api/v1/media/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PostMapping(value = "/internal/api/v1/media/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     MediaServiceUploadResponse uploadMedia(
             @RequestPart("file") MultipartFile file,
             @RequestParam("domain") String domain,
@@ -23,34 +20,27 @@ public interface MediaServiceClient {
             @RequestHeader("X-User-Id") String userId
     );
 
-    /**
-     * Get media details from Media Service
-     */
-    @GetMapping(value = "/api/v1/media/{mediaId}", headers = "Accept=application/json")
+    @GetMapping(value = "/internal/api/v1/media/{mediaId}", headers = "Accept=application/json")
     MediaServiceDetailResponse getMediaDetails(@PathVariable("mediaId") String mediaId);
 
-    /**
-     * Delete media from Media Service
-     */
-    @DeleteMapping("/api/v1/media/{mediaId}")
+    @DeleteMapping("/internal/api/v1/media/{mediaId}")
     MediaServiceDeleteResponse deleteMedia(
             @PathVariable("mediaId") String mediaId,
             @RequestHeader("X-User-Id") String userId
     );
 
-    /**
-     * Get storage usage for user
-     */
-    @GetMapping("/api/v1/media/usage")
+    @PostMapping("/internal/api/v1/media/{mediaId}/restore")
+    MediaServiceDetailResponse restoreMedia(
+            @PathVariable("mediaId") String mediaId,
+            @RequestParam("userId") String userId
+    );
+
+    @GetMapping("/internal/api/v1/media/usage")
     MediaServiceStorageUsageResponse getStorageUsage(@RequestParam("userId") String userId);
 
-    /**
-     * Get media file from Media Service
-     */
-    @GetMapping(value = "/api/v1/media/{mediaId}", headers = "Accept=application/octet-stream")
+    @GetMapping(value = "/internal/api/v1/media/{mediaId}", headers = "Accept=application/octet-stream")
     byte[] getMediaFile(
             @PathVariable("mediaId") String mediaId,
             @RequestHeader("X-User-Id") String userId
     );
 }
-

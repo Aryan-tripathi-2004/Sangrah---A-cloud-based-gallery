@@ -2,19 +2,25 @@ import {
   Component,
   input,
   output,
-  ViewChild,
+  viewChild,
   ElementRef,
   OnInit,
   OnDestroy,
   NgZone,
   ChangeDetectionStrategy,
+  PLATFORM_ID,
+  afterNextRender,
+  computed,
   inject,
   DestroyRef,
   signal,
 } from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { BillingService } from '../../billing.service';
-import { timer, EMPTY } from 'rxjs';
+import { CommonModule, isPlatformBrowser } from '@angular/common';
+import { BillingApiService } from '../../../../core/api/services/billing-api.service';
+import { CheckoutSessionResponse } from '../../../../core/api/models/api.models';
+import { environment } from '../../../../../environments/environment';
+import { formatCurrency, installDialogClosedByFallback } from '../../utils/billing-format.utils';
+import { timer, EMPTY, forkJoin, of } from 'rxjs';
 import { switchMap, take, filter, catchError } from 'rxjs/operators';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { loadStripe, Stripe, StripeElements, StripePaymentElement, StripeAddressElement } from '@stripe/stripe-js';
@@ -26,10 +32,6 @@ import { loadStripe, Stripe, StripeElements, StripePaymentElement, StripeAddress
   imports: [CommonModule],
   templateUrl: './stripe-payment-modal.component.html',
   styles: [`
-    :host {
-      --tw-blur: blur(8px);
-    }
-
     @keyframes spin {
       to { transform: rotate(360deg); }
     }
@@ -44,14 +46,20 @@ export class StripePaymentModalComponent implements OnInit, OnDestroy {
   readonly closeModal = output<void>();
   readonly paymentSuccess = output<void>();
 
-  @ViewChild('stripeContainer') stripeContainerRef!: ElementRef;
-  @ViewChild('addressContainer') addressContainerRef!: ElementRef;
+  readonly paymentDialogRef = viewChild<ElementRef<HTMLDialogElement>>('paymentDialogEl');
+  readonly stripeContainerRef = viewChild<ElementRef<HTMLElement>>('stripeContainer');
+  readonly addressContainerRef = viewChild<ElementRef<HTMLElement>>('addressContainer');
 
-  private readonly billingService = inject(BillingService);
+  private readonly billingApi = inject(BillingApiService);
   private readonly ngZone = inject(NgZone);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly platformId = inject(PLATFORM_ID);
 
-  readonly paymentIntent = this.billingService.paymentIntent;
+  readonly paymentIntent = signal<CheckoutSessionResponse | null>(null);
+  readonly formattedAmount = computed(() => {
+    const intent = this.paymentIntent();
+    return intent ? formatCurrency(intent.amount, intent.currency) : '';
+  });
 
   stripe: Stripe | null = null;
   elements: StripeElements | null = null;
@@ -63,340 +71,240 @@ export class StripePaymentModalComponent implements OnInit, OnDestroy {
   readonly paymentErrorSignal = signal<string>('');
   readonly showSuccessMessageSignal = signal<boolean>(false);
   readonly showProcessingMessageSignal = signal<boolean>(false);
-  readonly timeoutCountdownSignal = signal<number>(300);
 
-  private webhookSocket: WebSocket | null = null;
-  private webhookTimeout: ReturnType<typeof setTimeout> | null = null;
-  private countdownInterval: ReturnType<typeof setInterval> | null = null;
+  private cleanupDialogFallback?: () => void;
+  private isClosingViaDialog = false;
 
-  get stripeReady(): boolean {
-    return this.stripeReadySignal();
-  }
-  set stripeReady(val: boolean) {
-    this.stripeReadySignal.set(val);
-  }
-
-  get processing(): boolean {
-    return this.processingSignal();
-  }
-  set processing(val: boolean) {
-    this.processingSignal.set(val);
-  }
-
-  get paymentError(): string {
-    return this.paymentErrorSignal();
-  }
-  set paymentError(val: string) {
-    this.paymentErrorSignal.set(val);
-  }
-
-  get showSuccessMessage(): boolean {
-    return this.showSuccessMessageSignal();
-  }
-  set showSuccessMessage(val: boolean) {
-    this.showSuccessMessageSignal.set(val);
-  }
-
-  get showProcessingMessage(): boolean {
-    return this.showProcessingMessageSignal();
-  }
-  set showProcessingMessage(val: boolean) {
-    this.showProcessingMessageSignal.set(val);
-  }
-
-  get timeoutCountdown(): number {
-    return this.timeoutCountdownSignal();
-  }
-  set timeoutCountdown(val: number) {
-    this.timeoutCountdownSignal.set(val);
-  }
-
-  async ngOnInit(): Promise<void> {
-    try {
-      // Initialize Stripe
-      const stripeKey = this.billingService.getStripePublicKey();
-      console.log('🔑 Stripe Key Check:', stripeKey?.substring(0, 20) + '...');
-
-      if (!stripeKey || stripeKey.includes('YOUR_TEST_KEY')) {
-        this.paymentError = 'Stripe is not configured. Please set up your Stripe test key.';
-        console.error('❌ Stripe key not configured:', stripeKey);
-        return;
+  constructor() {
+    afterNextRender(() => {
+      const dialog = this.paymentDialogRef()?.nativeElement;
+      if (!dialog) return;
+      this.cleanupDialogFallback = installDialogClosedByFallback(dialog);
+      if (!dialog.open) {
+        dialog.showModal();
       }
+    });
+  }
 
-      this.stripe = await loadStripe(stripeKey);
-      if (!this.stripe) {
-        this.paymentError = 'Failed to initialize Stripe. Please try again.';
-        console.error('❌ Failed to load Stripe');
-        return;
-      }
-
-      console.log('✅ Stripe loaded successfully');
-
-      // Create payment intent on backend
-      const targetInvoiceId = this.invoiceId();
-      console.log('💳 Creating payment intent for invoice:', targetInvoiceId);
-      this.billingService
-        .createPaymentIntent(targetInvoiceId)
-        .pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe({
-          next: (response) => {
-            console.log('✅ Payment intent created:', response);
-            this.setupPaymentElements();
-          },
-          error: (err) => {
-            console.error('❌ Error creating payment intent:', err);
-            console.error('   Status:', err.status);
-            console.error('   Message:', err.message);
-            console.error('   Body:', err.error);
-            this.paymentError = `Failed to initialize payment: ${err.error?.message || err.message || 'Unknown error'}`;
-          }
-        });
-    } catch (error) {
-      console.error('❌ Error initializing Stripe:', error);
-      this.paymentError = 'Payment initialization failed. Please try again.';
+  ngOnInit(): void {
+    if (!isPlatformBrowser(this.platformId)) {
+      return;
     }
+
+    const targetInvoiceId = this.invoiceId();
+    forkJoin({
+      config: this.billingApi.getStripeConfig().pipe(catchError(() => of(null))),
+      checkout: this.billingApi.createCheckoutSession(targetInvoiceId),
+    })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: async ({ config, checkout }) => {
+          this.paymentIntent.set(checkout);
+          const stripeKey = config?.stripePublishableKey?.trim() || environment.stripePublicKey;
+          if (!stripeKey || stripeKey.includes('YOUR_TEST_KEY') || config?.stripeConfigured === false) {
+            this.paymentErrorSignal.set(config?.message || 'Stripe payment gateway is not configured.');
+            return;
+          }
+
+          try {
+            this.stripe = await loadStripe(stripeKey);
+            if (!this.stripe) {
+              this.paymentErrorSignal.set('Failed to initialize Stripe. Please try again.');
+              return;
+            }
+            this.setupPaymentElements(checkout);
+          } catch {
+            this.paymentErrorSignal.set('Payment initialization failed. Please try again.');
+          }
+        },
+        error: (err) => {
+          this.paymentErrorSignal.set(
+            `Failed to initialize payment: ${err?.error?.message || err?.message || 'Unknown error'}`
+          );
+        },
+      });
   }
 
-  /**
-   * Set up Stripe Elements with client secret
-   */
-  private setupPaymentElements(): void {
-    console.log('🔧 Setting up payment elements...');
-
+  private setupPaymentElements(paymentIntent: CheckoutSessionResponse): void {
     if (!this.stripe) {
-      this.paymentError = 'Stripe not initialized';
-      console.error('❌ Stripe instance is null');
+      this.paymentErrorSignal.set('Stripe not initialized');
+      return;
+    }
+
+    if (!paymentIntent?.clientSecret) {
+      this.paymentErrorSignal.set('Payment session not ready. Please try again.');
       return;
     }
 
     try {
-      const paymentIntent = this.billingService.getCurrentPaymentIntent();
-      console.log('💰 Current payment intent:', paymentIntent);
-
-      if (!paymentIntent || !paymentIntent.clientSecret) {
-        this.paymentError = 'Payment session not ready. Please try again.';
-        console.error('❌ No payment intent or client secret');
-        return;
-      }
-
-      console.log('🎫 Client secret:', paymentIntent.clientSecret.substring(0, 20) + '...');
-
-      // Create Elements instance with billing details collection enabled
       this.elements = this.stripe.elements({
         clientSecret: paymentIntent.clientSecret,
         appearance: {
-          theme: 'night',
+          theme: 'stripe',
           variables: {
-            colorPrimary: '#3b82f6',
-            colorBackground: '#1e293b',
-            colorText: '#f1f5f9',
-            colorDanger: '#ef4444',
+            colorPrimary: '#18181b',
+            colorBackground: '#ffffff',
+            colorText: '#18181b',
+            colorDanger: '#dc2626',
             fontFamily: 'system-ui, -apple-system, sans-serif',
-            borderRadius: '6px',
-            spacingUnit: '4px'
-          }
-        }
+            borderRadius: '8px',
+            spacingUnit: '4px',
+          },
+        },
       });
 
-      console.log('✅ Elements instance created');
-
-      // Create ADDRESS element first (collects name, email, address)
       this.addressElement = this.elements.create('address', {
         mode: 'billing',
         defaultValues: {
           address: {
-            country: 'IN'
-          }
-        }
+            country: 'IN',
+          },
+        },
       });
-      console.log('✅ Address element created');
 
-      // Mount address element FIRST
-      if (this.addressContainerRef && this.addressContainerRef.nativeElement) {
-        console.log('📌 Mounting address element...');
-        this.addressElement.mount(this.addressContainerRef.nativeElement);
-        console.log('✅ Address element mounted!');
-      } else {
-        console.error('❌ Address container ref is not available');
-        this.paymentError = 'Address form setup failed. Please try again.';
+      const addressContainer = this.addressContainerRef()?.nativeElement;
+      if (!addressContainer) {
+        this.paymentErrorSignal.set('Address form setup failed. Please try again.');
         return;
       }
+      this.addressElement.mount(addressContainer);
 
-      // Create PAYMENT element
       this.paymentElement = this.elements.create('payment');
-      console.log('✅ Payment element created with auto billing details collection');
-
-      // Mount payment element
-      if (this.stripeContainerRef && this.stripeContainerRef.nativeElement) {
-        console.log('📌 Mounting payment element...');
-        this.paymentElement.mount(this.stripeContainerRef.nativeElement);
-        this.stripeReady = true;
-        console.log('✅ Payment element mounted and ready!');
-      } else {
-        console.error('❌ Container ref is not available - this should not happen');
-        this.paymentError = 'Payment form setup failed. Please try again.';
+      const stripeContainer = this.stripeContainerRef()?.nativeElement;
+      if (!stripeContainer) {
+        this.paymentErrorSignal.set('Payment form setup failed. Please try again.');
+        return;
       }
-    } catch (error) {
-      console.error('❌ Error setting up payment elements:', error);
-      this.paymentError = 'Failed to set up payment form. Please try again.';
+      this.paymentElement.mount(stripeContainer);
+      this.stripeReadySignal.set(true);
+    } catch {
+      this.paymentErrorSignal.set('Failed to set up payment form. Please try again.');
     }
   }
 
-  /**
-   * Confirm payment with Stripe
-   */
   async confirmPayment(): Promise<void> {
-    if (!this.stripe || !this.elements || this.processing) {
-      console.warn('⚠️ Cannot confirm payment - stripe:', !!this.stripe, 'elements:', !!this.elements, 'processing:', this.processing);
+    if (!this.stripe || !this.elements || this.processingSignal() || !isPlatformBrowser(this.platformId)) {
       return;
     }
 
-    this.processing = true;
-    this.paymentError = '';
-    console.log('🔄 Starting payment confirmation...');
-    console.log('📱 Stripe instance:', !!this.stripe);
-    console.log('📝 Elements:', !!this.elements);
+    this.processingSignal.set(true);
+    this.paymentErrorSignal.set('');
 
     try {
-      console.log('🚀 Calling stripe.confirmPayment()...');
-
       await this.ngZone.run(async () => {
-        console.log('⏳ Inside ngZone.run()');
-
         const result = await this.stripe!.confirmPayment({
           elements: this.elements!,
           redirect: 'if_required',
           confirmParams: {
-            return_url: `${window.location.origin}/billing?payment=success`
-          }
+            return_url: `${window.location.origin}/billing?payment=success`,
+          },
         });
 
-        console.log('📊 confirmPayment result:', result);
-
         if (result.error) {
-          console.error('❌ Payment error:', result.error);
-          this.paymentError = result.error.message || 'Payment failed. Please try again.';
-          this.processing = false;
+          this.paymentErrorSignal.set(result.error.message || 'Payment failed. Please try again.');
+          this.processingSignal.set(false);
         } else {
-          console.log('✅ Payment confirmed!');
-          this.showSuccessMessage = true;
-          this.showProcessingMessage = true;
-          this.processing = false;
-
-          console.log('🔄 Syncing payment status with backend...');
+          this.showSuccessMessageSignal.set(true);
+          this.showProcessingMessageSignal.set(true);
+          this.processingSignal.set(false);
           this.syncAndUpdateStatus();
         }
       });
-    } catch (error) {
-      console.error('❌ Error confirming payment:', error);
-      this.paymentError = 'An unexpected error occurred. Please try again.';
-      this.processing = false;
+    } catch {
+      this.paymentErrorSignal.set('An unexpected error occurred. Please try again.');
+      this.processingSignal.set(false);
     }
   }
 
-  /**
-   * Sync payment status with Stripe and update database
-   */
   private syncAndUpdateStatus(maxAttempts: number = 5): void {
-    console.log('🔄 Syncing payment status with backend...');
     const targetInvoiceId = this.invoiceId();
     let isPaid = false;
     timer(0, 1000).pipe(
       take(maxAttempts),
       takeUntilDestroyed(this.destroyRef),
-      switchMap((attempt) => {
-        console.log(`🔄 Syncing payment status... (attempt ${attempt + 1}/${maxAttempts})`);
-        return this.billingService.syncPaymentStatus(targetInvoiceId).pipe(
-          catchError((err) => {
-            console.error('❌ Sync failed:', err);
-            return EMPTY;
-          })
-        );
-      }),
-      filter(status => status?.status === 'PAID'),
+      switchMap(() =>
+        this.billingApi.syncPaymentStatus(targetInvoiceId).pipe(catchError(() => EMPTY))
+      ),
+      filter((status) => status?.status === 'PAID'),
       take(1)
     ).subscribe({
       next: () => {
         isPaid = true;
-        console.log('✅✅ Payment successfully synced and marked as PAID!');
-        this.clearTimeouts();
         this.paymentSuccess.emit();
-        setTimeout(() => {
-          this.closeModal.emit();
-        }, 1500);
+        timer(1500)
+          .pipe(takeUntilDestroyed(this.destroyRef))
+          .subscribe(() => this.requestClose(true));
       },
       complete: () => {
         if (!isPaid) {
-          console.warn('⚠️ Sync attempts completed without PAID, falling back to polling');
           this.pollPaymentStatus();
         }
-      }
+      },
     });
   }
 
-  /**
-   * Poll payment status until it's marked as PAID or timeout
-   */
   private pollPaymentStatus(maxAttempts: number = 30): void {
-    console.log('🔍 Starting declarative polling for payment status...');
     const targetInvoiceId = this.invoiceId();
     let isPaid = false;
     timer(0, 1000).pipe(
       take(maxAttempts),
       takeUntilDestroyed(this.destroyRef),
-      switchMap((attempt) => {
-        console.log(`🔍 Polling payment status... (attempt ${attempt + 1}/${maxAttempts})`);
-        return this.billingService.getPaymentStatus(targetInvoiceId).pipe(
-          catchError((err) => {
-            console.error('❌ Error checking payment status:', err);
-            return EMPTY;
-          })
-        );
-      }),
-      filter(status => status?.status === 'PAID'),
+      switchMap(() =>
+        this.billingApi.getPaymentStatus(targetInvoiceId).pipe(catchError(() => EMPTY))
+      ),
+      filter((status) => status?.status === 'PAID'),
       take(1)
     ).subscribe({
       next: () => {
         isPaid = true;
-        console.log('✅ Invoice marked as PAID!');
-        this.clearTimeouts();
         this.paymentSuccess.emit();
-        setTimeout(() => {
-          this.closeModal.emit();
-        }, 1500);
+        timer(1500)
+          .pipe(takeUntilDestroyed(this.destroyRef))
+          .subscribe(() => this.requestClose(true));
       },
       complete: () => {
         if (!isPaid) {
-          console.warn('⏱️ Payment status poll timeout - closing modal');
-          this.closeModal.emit();
+          this.requestClose(true);
         }
-      }
+      },
     });
   }
 
-  private clearTimeouts(): void {
-    if (this.webhookTimeout) {
-      clearTimeout(this.webhookTimeout);
-      this.webhookTimeout = null;
+  onDialogCancel(event: Event): void {
+    event.preventDefault();
+    if (this.processingSignal() || this.showSuccessMessageSignal()) {
+      return;
     }
-    if (this.countdownInterval) {
-      clearInterval(this.countdownInterval);
-      this.countdownInterval = null;
+    this.requestClose();
+  }
+
+  onDialogClosed(): void {
+    const dialog = this.paymentDialogRef()?.nativeElement;
+    if (dialog) {
+      dialog.returnValue = '';
     }
+    if (!this.isClosingViaDialog) {
+      this.closeModal.emit();
+    }
+    this.isClosingViaDialog = false;
+  }
+
+  requestClose(force: boolean = false): void {
+    if (!force && (this.processingSignal() || this.showSuccessMessageSignal())) {
+      return;
+    }
+    const dialog = this.paymentDialogRef()?.nativeElement;
+    if (dialog?.open) {
+      this.isClosingViaDialog = true;
+      dialog.close('cancel');
+    }
+    this.closeModal.emit();
   }
 
   ngOnDestroy(): void {
-    this.clearTimeouts();
-    if (this.webhookSocket) {
-      this.webhookSocket.close();
-    }
-
-    if (this.addressElement) {
-      this.addressElement.destroy();
-    }
-    if (this.paymentElement) {
-      this.paymentElement.destroy();
-    }
-    this.billingService.clearPaymentIntent();
+    this.cleanupDialogFallback?.();
+    this.addressElement?.destroy();
+    this.paymentElement?.destroy();
+    this.paymentIntent.set(null);
   }
 }

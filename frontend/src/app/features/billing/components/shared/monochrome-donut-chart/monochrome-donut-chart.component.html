@@ -1,0 +1,56 @@
+<figure class="bg-white rounded-2xl border border-zinc-200 p-5 shadow-2xs flex-1 m-0">
+  <figcaption class="sr-only">{{ title() }}: {{ centerPrimary() }} {{ centerSecondary() }}</figcaption>
+  <h3 class="text-sm font-bold text-zinc-900 mb-4 flex items-center gap-2">
+    @if (iconPath()) {
+      <svg class="w-4 h-4 text-zinc-700" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" [attr.d]="iconPath()" />
+      </svg>
+    }
+    {{ title() }}
+  </h3>
+
+  <div class="flex items-center justify-between gap-4">
+    <div class="relative w-28 h-28 shrink-0 flex items-center justify-center">
+      <svg class="w-full h-full -rotate-90" viewBox="0 0 100 100" role="img" [attr.aria-label]="ariaLabel()">
+        <circle cx="50" cy="50" r="40" fill="transparent" stroke="#f4f4f5" stroke-width="12" />
+        @for (seg of computedSegments(); track seg.key) {
+          <circle
+            cx="50"
+            cy="50"
+            r="40"
+            fill="transparent"
+            [attr.stroke]="seg.color"
+            stroke-width="12"
+            [attr.stroke-dasharray]="seg.strokeDasharray"
+            [attr.stroke-dashoffset]="seg.strokeDashoffset" />
+        }
+      </svg>
+      <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+        <span class="text-xs font-extrabold text-zinc-900 leading-tight">{{ centerPrimary() }}</span>
+        @if (centerSecondary()) {
+          <span class="text-[9px] text-zinc-400">{{ centerSecondary() }}</span>
+        }
+      </div>
+    </div>
+
+    <div class="flex-1 space-y-2.5 text-xs">
+      @for (item of items(); track item.key) {
+        <div>
+          <div class="flex items-center justify-between font-semibold text-zinc-800">
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-xs shrink-0" [style.backgroundColor]="item.color"></span>
+              <span>{{ item.label }}</span>
+            </div>
+            <span class="text-zinc-500 font-normal">{{ item.rightText }}</span>
+          </div>
+          <div class="text-[11px] text-zinc-400 pl-4.5">
+            {{ item.subText }}
+            @if (item.extraSubText) {
+              • <span class="text-zinc-500 font-medium">{{ item.extraSubText }}</span>
+            }
+          </div>
+        </div>
+      }
+    </div>
+  </div>
+</figure>

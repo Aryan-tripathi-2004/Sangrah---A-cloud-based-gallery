@@ -1,0 +1,86 @@
+<dialog
+  #drawerEl
+  closedby="any"
+  aria-labelledby="explorer-drawer-title"
+  (close)="onDialogClose()"
+  class="ml-auto mr-0 my-0 h-dvh max-h-dvh w-full sm:w-[420px] p-0 bg-transparent backdrop:bg-black/20 backdrop:backdrop-blur-2xs">
+  @if (media(); as m) {
+    <div class="w-full h-full bg-white border-l border-zinc-200 shadow-2xl p-6 overflow-y-auto flex flex-col justify-between font-sans">
+      <div class="space-y-5">
+        <div class="flex items-center justify-between pb-3 border-b border-zinc-100">
+          <h1 id="explorer-drawer-title" class="text-sm font-bold text-zinc-900">Media Details</h1>
+          <form method="dialog">
+            <button type="submit" value="close" autofocus aria-label="Close media details" class="text-zinc-400 hover:text-zinc-800 p-1 rounded-md transition cursor-pointer">
+              <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </form>
+        </div>
+
+        <div class="aspect-video w-full bg-zinc-900 rounded-xl overflow-hidden relative border border-zinc-200 shadow-2xs flex items-center justify-center">
+          @if (m.mediaType === 'VIDEO') {
+            <video [src]="getMediaUrl(m.id)" controls playsinline preload="metadata" class="w-full h-full object-contain bg-black"></video>
+          } @else {
+            <img [src]="getMediaUrl(m.id)" class="w-full h-full object-contain" [alt]="m.fileName" />
+          }
+        </div>
+
+        <div>
+          <h2 class="text-base font-bold text-zinc-900 break-all">{{ m.fileName }}</h2>
+          <p class="text-xs text-zinc-500 mt-0.5">{{ m.mediaType }} • {{ formatBytes(m.sizeBytes) }}</p>
+        </div>
+
+        <div class="space-y-3 pt-3 border-t border-zinc-100 text-xs">
+          <div class="flex justify-between py-1 border-b border-zinc-50">
+            <span class="text-zinc-500">Original Location</span>
+            <span class="font-medium text-zinc-900">{{ m.originalLocation }}</span>
+          </div>
+          @if (m.deletedByName) {
+            <div class="flex justify-between items-center py-1 border-b border-zinc-50">
+              <span class="text-zinc-500">Deleted By</span>
+              <span class="flex items-center gap-2 font-medium text-zinc-900">
+                <app-user-avatar [name]="m.deletedByName" [avatarUrl]="m.deletedByAvatarUrl" size="xs" tone="dark" [decorative]="true" />
+                <span>{{ m.deletedByName }}</span>
+              </span>
+            </div>
+            <div class="flex justify-between py-1 border-b border-zinc-50">
+              <span class="text-zinc-500">Deleted At</span>
+              <span class="font-medium text-zinc-900">{{ m.deletedAt | date:'medium' }}</span>
+            </div>
+          }
+          @if (m.uploaderName) {
+            <div class="flex justify-between items-center py-1 border-b border-zinc-50">
+              <span class="text-zinc-500">Uploaded By</span>
+              <span class="flex items-center gap-2 font-medium text-zinc-900">
+                <app-user-avatar [name]="m.uploaderName" [avatarUrl]="m.uploaderAvatarUrl" size="xs" tone="dark" [decorative]="true" />
+                <span>{{ m.uploaderName }}</span>
+              </span>
+            </div>
+            <div class="flex justify-between py-1 border-b border-zinc-50">
+              <span class="text-zinc-500">Uploaded At</span>
+              <span class="font-medium text-zinc-900">{{ m.uploadedAt | date:'medium' }}</span>
+            </div>
+          }
+          @if (m.mimeType) {
+            <div class="flex justify-between py-1 border-b border-zinc-50">
+              <span class="text-zinc-500">MIME Type</span>
+              <span class="font-medium text-zinc-900">{{ m.mimeType }}</span>
+            </div>
+          }
+        </div>
+      </div>
+
+      <div class="pt-6 border-t border-zinc-100 flex items-center gap-3">
+        @if (m.deletedAt) {
+          <app-explorer-deleted-media
+            class="w-full"
+            [mediaId]="m.id"
+            [compact]="false"
+            (restoreRequested)="restoreRequested.emit($event)"
+            (permanentDeleteRequested)="permanentDeleteRequested.emit($event)" />
+        }
+      </div>
+    </div>
+  }
+</dialog>

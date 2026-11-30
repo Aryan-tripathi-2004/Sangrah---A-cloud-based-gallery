@@ -2,11 +2,13 @@ import { Component, input, OnInit, inject, ChangeDetectionStrategy, DestroyRef, 
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { EventApiService } from '../../../core/api/services/event-api.service';
+import { UserAvatarComponent } from '../../../shared/components/user-avatar/user-avatar.component';
 
 export interface EventCollaborator {
   userId: string;
   email?: string;
   displayName?: string;
+  avatarUrl?: string;
   canUploadMedia: boolean;
   canReviewMedia: boolean;
   canReviewAccessRequests: boolean;
@@ -22,7 +24,7 @@ export interface EventCollaborator {
   selector: 'app-event-collaborators',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, UserAvatarComponent],
   templateUrl: './event-collaborators.component.html',
   styles: []
 })

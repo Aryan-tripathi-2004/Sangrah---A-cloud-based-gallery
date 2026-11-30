@@ -1,0 +1,126 @@
+<div class="bg-white p-6 rounded-2xl border border-zinc-200 shadow-2xs space-y-4">
+  <!-- Search Header -->
+  <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-100">
+    <div class="relative w-64">
+      <input
+        type="text"
+        [ngModel]="searchQuery()"
+        (ngModelChange)="searchChange.emit($event)"
+        (keyup.enter)="searchSubmit.emit()"
+        aria-label="Search activity by file or event"
+        placeholder="Search activity by file or event..."
+        class="w-full text-xs pl-8 pr-3 py-1.5 border border-zinc-200 rounded-lg bg-zinc-50/50 focus:outline-hidden focus:ring-1 focus:ring-zinc-900 focus:bg-white" />
+      <svg class="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+      </svg>
+    </div>
+    <span class="text-xs text-zinc-400 font-medium">Showing {{ logs().length }} of {{ totalElements() }} activities</span>
+  </div>
+
+  <!-- Activity Logs Table -->
+  @if (errorMessage(); as errMsg) {
+    <div role="alert" class="p-4 rounded-xl border border-rose-200 bg-rose-50 text-xs text-rose-800 flex items-center justify-between gap-3">
+      <span>{{ errMsg }}</span>
+      <button
+        type="button"
+        (click)="retryRequested.emit()"
+        class="px-3 py-1 rounded-lg bg-white border border-rose-200 text-rose-700 hover:bg-rose-100 font-semibold transition cursor-pointer">
+        Retry
+      </button>
+    </div>
+  } @else if (isLoading() && logs().length === 0) {
+    <div class="space-y-2 py-6 animate-pulse">
+      <div class="h-10 bg-zinc-100 rounded-lg"></div>
+      <div class="h-10 bg-zinc-100 rounded-lg"></div>
+      <div class="h-10 bg-zinc-100 rounded-lg"></div>
+    </div>
+  } @else if (logs().length === 0) {
+    <div class="py-12 text-center text-zinc-400">
+      <p class="text-sm font-semibold">No activity logs recorded for this selection.</p>
+    </div>
+  } @else {
+    <div #activityScrollRoot tabindex="0" role="region" aria-labelledby="activity-logs-caption" class="max-h-[60vh] overflow-y-auto overflow-x-auto border border-zinc-100 rounded-xl">
+      <table class="w-full text-left text-xs">
+        <caption id="activity-logs-caption" class="sr-only">Billing storage and media activity logs</caption>
+        <thead class="sticky top-0 z-10 bg-zinc-50 border-b border-zinc-200 text-zinc-500">
+          <tr>
+            <th scope="col" class="py-2.5 px-3 font-medium">Activity</th>
+            <th scope="col" class="py-2.5 px-3 font-medium">File / Details</th>
+            <th scope="col" class="py-2.5 px-3 font-medium">Event / Album</th>
+            <th scope="col" class="py-2.5 px-3 font-medium">Actor &amp; Role</th>
+            <th scope="col" class="py-2.5 px-3 font-medium">Size Change</th>
+            <th scope="col" class="py-2.5 px-3 font-medium">Time</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-zinc-100">
+          @for (log of logs(); track log.id) {
+            <tr class="hover:bg-zinc-50/50 transition">
+              <td class="py-2.5 px-3">
+                @let actionLabel = log.action || 'ACTIVITY';
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border"
+                  [class.bg-emerald-50]="actionLabel.includes('UPLOAD')"
+                  [class.text-emerald-700]="actionLabel.includes('UPLOAD')"
+                  [class.border-emerald-200]="actionLabel.includes('UPLOAD')"
+                  [class.bg-rose-50]="actionLabel.includes('DELETE')"
+                  [class.text-rose-700]="actionLabel.includes('DELETE')"
+                  [class.border-rose-200]="actionLabel.includes('DELETE')"
+                  [class.bg-purple-50]="actionLabel.includes('COVER')"
+                  [class.text-purple-700]="actionLabel.includes('COVER')"
+                  [class.border-purple-200]="actionLabel.includes('COVER')"
+                  [class.bg-zinc-100]="!actionLabel.includes('UPLOAD') && !actionLabel.includes('DELETE') && !actionLabel.includes('COVER')"
+                  [class.text-zinc-700]="!actionLabel.includes('UPLOAD') && !actionLabel.includes('DELETE') && !actionLabel.includes('COVER')"
+                  [class.border-zinc-200]="!actionLabel.includes('UPLOAD') && !actionLabel.includes('DELETE') && !actionLabel.includes('COVER')">
+                  {{ actionLabel }}
+                </span>
+              </td>
+              <td class="py-2.5 px-3 font-medium text-zinc-900 truncate max-w-[200px]">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <span class="truncate">{{ (log.fileName && log.fileName !== '-') ? log.fileName : (log.details || 'Activity') }}</span>
+                  @if (log.classificationTag === 'EVENT_COVER') {
+                    <span class="shrink-0 px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 text-[10px] font-semibold">Cover</span>
+                  }
+                </div>
+              </td>
+              <td class="py-2.5 px-3 text-zinc-600 truncate max-w-[150px]">
+                {{ log.eventOrAlbum || 'Storage' }}
+              </td>
+              <td class="py-2.5 px-3 text-zinc-600">
+                <div class="flex items-center gap-2.5">
+                  <app-user-avatar
+                    [name]="log.actorName || 'User'"
+                    [avatarUrl]="log.actorAvatarUrl"
+                    size="sm"
+                    tone="dark"
+                    [decorative]="true" />
+                  <div class="min-w-0">
+                    <span class="font-medium text-zinc-900 truncate block">{{ log.actorName || 'User' }}</span>
+                    <span class="text-[10px] text-zinc-400 block uppercase font-medium">({{ log.role || 'USER' }})</span>
+                  </div>
+                </div>
+              </td>
+              <td class="py-2.5 px-3 font-semibold"
+                [class.text-emerald-600]="(log.sizeDeltaBytes ?? 0) > 0"
+                [class.text-rose-600]="(log.sizeDeltaBytes ?? 0) < 0"
+                [class.text-zinc-400]="(log.sizeDeltaBytes ?? 0) === 0">
+                {{ formatSignedBytes(log.sizeDeltaBytes ?? 0) }}
+              </td>
+              <td class="py-2.5 px-3 text-zinc-500 text-[11px] whitespace-nowrap">
+                {{ log.timestamp | date:'MMM d, HH:mm' }}
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+
+      <app-infinite-scroll-trigger
+        [hasMore]="hasMore()"
+        [isLoading]="isLoading()"
+        [isLoadingMore]="isLoadingMore()"
+        [itemCount]="logs().length"
+        [totalCount]="totalElements()"
+        [scrollContainer]="activityScrollRoot"
+        itemLabel="activities"
+        (loadMore)="loadMoreRequested.emit()" />
+    </div>
+  }
+</div>

@@ -1,0 +1,205 @@
+<div class="space-y-6">
+  <!-- 4 Top KPI Cards -->
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+      <span class="text-xs font-medium text-zinc-500 block mb-1">Current Bill (Accrued)</span>
+      <div class="text-2xl font-bold text-zinc-900 tracking-tight">{{ formatCurrency(dashboardData()?.summary?.currentBillAccrued || 0) }}</div>
+    </div>
+    <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+      <span class="text-xs font-medium text-zinc-500 block mb-1">Estimated EOM Total</span>
+      <div class="text-2xl font-bold text-zinc-900 tracking-tight">{{ formatCurrency(dashboardData()?.summary?.projectedBillEOM || 0) }}</div>
+    </div>
+    <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+      <span class="text-xs font-medium text-zinc-500 block mb-1">Billable Usage</span>
+      <div class="text-2xl font-bold text-zinc-900 tracking-tight">{{ (dashboardData()?.billingRail?.billableUsageGbDays || 0) | number:'1.1-1' }} GB-days</div>
+    </div>
+    <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+      <span class="text-xs font-medium text-zinc-500 block mb-1">Storage Rate</span>
+      <div class="text-2xl font-bold text-zinc-900 tracking-tight">{{ formattedDailyRate() }} <span class="text-xs font-normal text-zinc-500">({{ formattedMonthlyRate() }})</span></div>
+    </div>
+  </div>
+
+  <!-- Invoices vs Billing History Toggle & Table Card -->
+  <div class="bg-white p-6 rounded-2xl border border-zinc-200 shadow-2xs space-y-4">
+    <div class="flex items-center justify-between pb-3 border-b border-zinc-100">
+      <div class="flex items-center gap-1.5 bg-zinc-100 p-0.5 rounded-lg">
+        <button
+          type="button"
+          (click)="setView('INVOICES')"
+          class="px-3 py-1.5 rounded-md text-xs font-semibold transition"
+          [class.bg-white]="activeView() === 'INVOICES'"
+          [class.shadow-2xs]="activeView() === 'INVOICES'"
+          [class.text-zinc-900]="activeView() === 'INVOICES'"
+          [class.text-zinc-600]="activeView() !== 'INVOICES'">
+          Invoices
+        </button>
+        <button
+          type="button"
+          (click)="setView('HISTORY')"
+          class="px-3 py-1.5 rounded-md text-xs font-semibold transition"
+          [class.bg-white]="activeView() === 'HISTORY'"
+          [class.shadow-2xs]="activeView() === 'HISTORY'"
+          [class.text-zinc-900]="activeView() === 'HISTORY'"
+          [class.text-zinc-600]="activeView() !== 'HISTORY'">
+          Billing History
+        </button>
+      </div>
+    </div>
+
+    @if (errorMessage(); as errMsg) {
+      <div role="alert" class="p-4 rounded-xl border border-rose-200 bg-rose-50 text-xs text-rose-800 flex items-center justify-between gap-3">
+        <span>{{ errMsg }}</span>
+        <button
+          type="button"
+          (click)="retryActiveView()"
+          class="px-3 py-1 rounded-lg bg-white border border-rose-200 text-rose-700 hover:bg-rose-100 font-semibold transition cursor-pointer">
+          Retry
+        </button>
+      </div>
+    } @else if (isLoading() && ((activeView() === 'INVOICES' && invoices().length === 0) || (activeView() === 'HISTORY' && payments().length === 0))) {
+      <div class="space-y-3 py-4 animate-pulse">
+        <div class="h-10 bg-zinc-100 rounded-lg"></div>
+        <div class="h-10 bg-zinc-100 rounded-lg"></div>
+        <div class="h-10 bg-zinc-100 rounded-lg"></div>
+      </div>
+    } @else if (activeView() === 'INVOICES') {
+      <div #invoicesScrollRoot tabindex="0" role="region" aria-label="Invoices table" class="max-h-[58vh] overflow-y-auto overflow-x-auto border border-zinc-100 rounded-xl">
+        <table class="w-full text-left text-xs">
+          <thead class="sticky top-0 z-10 bg-zinc-50 border-b border-zinc-200 text-zinc-500">
+            <tr>
+              <th scope="col" class="py-2.5 px-3 font-medium">Invoice #</th>
+              <th scope="col" class="py-2.5 px-3 font-medium">Billing Period</th>
+              <th scope="col" class="py-2.5 px-3 font-medium">Usage (GB-days)</th>
+              <th scope="col" class="py-2.5 px-3 font-medium">Amount</th>
+              <th scope="col" class="py-2.5 px-3 font-medium">Status</th>
+              <th scope="col" class="py-2.5 px-3 font-medium text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-zinc-100">
+            @for (inv of invoices(); track inv.id) {
+              <tr class="hover:bg-zinc-50/50 transition">
+                <td class="py-3 px-3 font-bold text-zinc-900">{{ inv.invoiceId || inv.id }}</td>
+                <td class="py-3 px-3 text-zinc-600">{{ inv.billingPeriod?.startDate | date:'MMM d' }} – {{ inv.billingPeriod?.endDate | date:'MMM d, yyyy' }}</td>
+                <td class="py-3 px-3 text-zinc-700 font-medium">{{ inv.storageMetrics?.totalGBDays }} GB-days</td>
+                <td class="py-3 px-3 font-bold text-zinc-900">{{ formatCurrency(inv.charges?.totalAmount) }}</td>
+                <td class="py-3 px-3">
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border"
+                    [class.bg-amber-50]="inv.status === 'PENDING'"
+                    [class.text-amber-700]="inv.status === 'PENDING'"
+                    [class.border-amber-200]="inv.status === 'PENDING'"
+                    [class.bg-emerald-50]="inv.status === 'PAID'"
+                    [class.text-emerald-700]="inv.status === 'PAID'"
+                    [class.border-emerald-200]="inv.status === 'PAID'"
+                    [class.bg-rose-50]="inv.status === 'OVERDUE'"
+                    [class.text-rose-700]="inv.status === 'OVERDUE'"
+                    [class.border-rose-200]="inv.status === 'OVERDUE'">
+                    {{ inv.status === 'PENDING' ? 'Open' : inv.status }}
+                  </span>
+                </td>
+                <td class="py-3 px-3 text-right space-x-2">
+                  <button
+                    type="button"
+                    (click)="openInvoiceDetail(inv)"
+                    class="px-2.5 py-1 text-xs font-medium text-zinc-700 bg-white border border-zinc-200 hover:bg-zinc-50 rounded-lg transition cursor-pointer">
+                    View
+                  </button>
+                  <button
+                    type="button"
+                    (click)="downloadPdf(inv.invoiceId || inv.id)"
+                    class="px-2.5 py-1 text-xs font-medium text-zinc-700 bg-white border border-zinc-200 hover:bg-zinc-50 rounded-lg transition cursor-pointer">
+                    ↓ Download
+                  </button>
+                  @if (inv.status === 'PENDING' || inv.status === 'OVERDUE') {
+                    <button
+                      type="button"
+                      (click)="openPaymentModal(inv)"
+                      class="px-3 py-1 text-xs font-semibold text-white bg-zinc-900 hover:bg-zinc-800 rounded-lg shadow-xs transition cursor-pointer">
+                      Pay Now
+                    </button>
+                  }
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="6" class="py-8 text-center text-zinc-400">No invoices generated yet.</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+
+        <app-infinite-scroll-trigger
+          [hasMore]="hasMoreInvoices()"
+          [isLoading]="isLoading()"
+          [isLoadingMore]="isLoadingMore()"
+          [itemCount]="invoices().length"
+          [totalCount]="invoicesTotal()"
+          [scrollContainer]="invoicesScrollRoot"
+          itemLabel="invoices"
+          (loadMore)="loadMoreInvoices()" />
+      </div>
+    } @else {
+      <!-- Billing History Payments -->
+      <div #paymentsScrollRoot tabindex="0" role="region" aria-label="Payment history table" class="max-h-[58vh] overflow-y-auto overflow-x-auto border border-zinc-100 rounded-xl">
+        <table class="w-full text-left text-xs">
+          <thead class="sticky top-0 z-10 bg-zinc-50 border-b border-zinc-200 text-zinc-500">
+            <tr>
+              <th scope="col" class="py-2.5 px-3 font-medium">Payment ID</th>
+              <th scope="col" class="py-2.5 px-3 font-medium">Date</th>
+              <th scope="col" class="py-2.5 px-3 font-medium">Method</th>
+              <th scope="col" class="py-2.5 px-3 font-medium">Amount</th>
+              <th scope="col" class="py-2.5 px-3 font-medium">Status</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-zinc-100">
+            @for (pay of payments(); track pay.id) {
+              <tr class="hover:bg-zinc-50/50">
+                <td class="py-3 px-3 font-medium text-zinc-900">{{ pay.id }}</td>
+                <td class="py-3 px-3 text-zinc-600">{{ (pay.transactionDate || pay.createdAt) | date:'mediumDate' }}</td>
+                <td class="py-3 px-3 text-zinc-700">{{ pay.paymentMethod || 'Credit Card' }}</td>
+                <td class="py-3 px-3 font-bold text-zinc-900">{{ formatCurrency(pay.amount) }}</td>
+                <td class="py-3 px-3">
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    {{ pay.status }}
+                  </span>
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="5" class="py-8 text-center text-zinc-400">No payments recorded yet.</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+
+        <app-infinite-scroll-trigger
+          [hasMore]="hasMorePayments()"
+          [isLoading]="isLoading()"
+          [isLoadingMore]="isLoadingMore()"
+          [itemCount]="payments().length"
+          [totalCount]="paymentsTotal()"
+          [scrollContainer]="paymentsScrollRoot"
+          itemLabel="payments"
+          (loadMore)="loadMorePayments()" />
+      </div>
+    }
+  </div>
+
+  <!-- Stripe Payment Modal (if opened) -->
+  @if (showStripeModal() && selectedInvoiceForPayment(); as inv) {
+    <app-stripe-payment-modal
+      [invoiceId]="inv.invoiceId || inv.id"
+      (closeModal)="closePaymentModal()"
+      (paymentSuccess)="onPaymentSuccess()">
+    </app-stripe-payment-modal>
+  }
+
+  <app-invoice-detail-modal
+    [open]="showDetailModal()"
+    [invoice]="selectedInvoiceDetail()"
+    [loading]="isDetailLoading()"
+    [error]="detailError()"
+    [currency]="currencySymbol()"
+    (closed)="closeInvoiceDetail()"
+    (downloadRequested)="downloadPdf($event)"
+    (payRequested)="openPaymentModal($event)" />
+</div>

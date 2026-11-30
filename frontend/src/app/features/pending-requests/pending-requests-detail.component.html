@@ -23,12 +23,20 @@
         <div class="space-y-3">
           @for (request of accessRequests(); track request.requestId || request.id || request) {
             <div class="p-4 rounded-lg bg-slate-800/30 border border-slate-700/50 flex items-center justify-between gap-4">
-              <div class="flex-1">
-                <p class="font-semibold">{{ request.displayName || 'User Request' }}</p>
-                <p class="text-sm text-slate-400">Requested on {{ request.requestedAt | date:'MMM d, y' }}</p>
-                @if (request.message) {
-                  <p class="text-sm text-slate-300 mt-1 italic">"{{ request.message }}"</p>
-                }
+              <div class="flex items-center gap-3 flex-1 min-w-0">
+                <app-user-avatar
+                  [name]="request.displayName || 'User Request'"
+                  [avatarUrl]="request.avatarUrl"
+                  size="lg"
+                  tone="slate"
+                  [decorative]="true" />
+                <div class="flex-1 min-w-0">
+                  <p class="font-semibold">{{ request.displayName || 'User Request' }}</p>
+                  <p class="text-sm text-slate-400">Requested on {{ request.requestedAt | date:'MMM d, y' }}</p>
+                  @if (request.message) {
+                    <p class="text-sm text-slate-300 mt-1 italic">"{{ request.message }}"</p>
+                  }
+                </div>
               </div>
               <div class="flex gap-2">
                 <button (click)="approveRequest(request.requestId || request.id!)" class="px-4 py-2 bg-green-600 hover:bg-green-700 rounded-lg text-sm font-semibold transition">

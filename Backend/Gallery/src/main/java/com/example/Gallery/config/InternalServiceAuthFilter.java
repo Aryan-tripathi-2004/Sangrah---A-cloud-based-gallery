@@ -1,0 +1,97 @@
+package com.example.Gallery.config;
+
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.lang.NonNull;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.List;
+
+/**
+ * Rejects direct external requests to internal and protected Gallery endpoints that lack a valid perimeter token.
+ */
+@Slf4j
+@Component
+@Order(Ordered.HIGHEST_PRECEDENCE + 10)
+public class InternalServiceAuthFilter extends OncePerRequestFilter {
+
+    private static final List<String> PUBLIC_PATH_PREFIXES = List.of(
+            "/actuator",
+            "/swagger-ui",
+            "/v3/api-docs",
+            "/api-docs",
+            "/error",
+            "/api/v1/gallery/health"
+    );
+
+    @Value("${internal.service.header:X-Internal-Service-Token}")
+    private String internalTokenHeader;
+
+    @Value("${internal.service.secret:sangrah_internal_service_secret_change_in_prod}")
+    private String internalServiceSecret;
+
+    @Override
+    protected void doFilterInternal(
+            @NonNull HttpServletRequest request,
+            @NonNull HttpServletResponse response,
+            @NonNull FilterChain filterChain) throws ServletException, IOException {
+        String path = request.getRequestURI();
+        boolean isInternalPath = path != null && (path.startsWith("/internal/") || path.contains("/internal/") || path.endsWith("/internal"));
+        boolean validToken = hasValidToken(request.getHeader(internalTokenHeader));
+
+        if (isInternalPath) {
+            if (!validToken) {
+                log.warn("Blocked unauthorized internal request to {}", path);
+                writeForbidden(response, path, "Missing or invalid internal service token");
+                return;
+            }
+            filterChain.doFilter(request, response);
+            return;
+        }
+
+        if (!isPublicPath(path) && !validToken) {
+            log.warn("Blocked direct bypass request without gateway/internal token to {}", path);
+            writeForbidden(response, path, "Direct unauthenticated service access is prohibited");
+            return;
+        }
+
+        filterChain.doFilter(request, response);
+    }
+
+    private boolean isPublicPath(String path) {
+        if (path == null) {
+            return false;
+        }
+        return PUBLIC_PATH_PREFIXES.stream()
+                .anyMatch(prefix -> path.equals(prefix) || path.equals(prefix + ".html") || path.startsWith(prefix + "/"));
+    }
+
+    private boolean hasValidToken(String provided) {
+        if (internalServiceSecret == null || internalServiceSecret.isBlank() || provided == null || provided.isBlank()) {
+            return false;
+        }
+        return MessageDigest.isEqual(
+                internalServiceSecret.getBytes(StandardCharsets.UTF_8),
+                provided.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private void writeForbidden(HttpServletResponse response, String path, String detail) throws IOException {
+        response.setStatus(HttpStatus.FORBIDDEN.value());
+        response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        response.getWriter().write("{\"type\":\"https://api.sangrah.com/errors/forbidden\",\"title\":\"Forbidden\",\"status\":403,\"detail\":\""
+                + detail + "\",\"instance\":\"" + (path != null ? path : "") + "\"}");
+    }
+}

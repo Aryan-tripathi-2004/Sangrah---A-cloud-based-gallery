@@ -38,7 +38,7 @@ public interface IEventService {
 
     EventDeleteResponse deleteEvent(String eventId, String userId);
 
-    EventSettingsResponse getSettings(String eventId);
+    EventSettingsResponse getSettings(String eventId, String userId);
 
     EventSettingsResponse updateSettings(String eventId, EventSettingsRequest request, String userId);
 

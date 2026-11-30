@@ -1,0 +1,117 @@
+<div class="flex flex-col gap-6">
+  <div
+    role="tablist"
+    aria-label="Analytics metrics"
+    class="flex flex-nowrap items-center gap-1.5 border-b border-zinc-200 pb-3 overflow-x-auto no-scrollbar">
+    @for (tab of tabs; track tab.id; let idx = $index) {
+      <button
+        type="button"
+        role="tab"
+        [id]="'analytics-tab-' + tab.id"
+        [attr.aria-selected]="activeTab() === tab.id"
+        [attr.tabindex]="activeTab() === tab.id ? 0 : -1"
+        (click)="setTab(tab.id)"
+        (keydown)="onTabKeydown($event, idx)"
+        class="relative shrink-0 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
+        [class.bg-zinc-900]="activeTab() === tab.id"
+        [class.text-white]="activeTab() === tab.id"
+        [class.border-b-2]="activeTab() === tab.id"
+        [class.border-zinc-900]="activeTab() === tab.id"
+        [class.text-zinc-600]="activeTab() !== tab.id"
+        [class.hover:bg-zinc-100]="activeTab() !== tab.id">
+        {{ tab.label }}
+      </button>
+    }
+  </div>
+
+  @if (isLoading()) {
+    <div class="grid grid-cols-4 gap-4 animate-pulse">
+      <div class="h-24 bg-zinc-200 rounded-xl"></div>
+      <div class="h-24 bg-zinc-200 rounded-xl"></div>
+      <div class="h-24 bg-zinc-200 rounded-xl"></div>
+      <div class="h-24 bg-zinc-200 rounded-xl"></div>
+    </div>
+  } @else if (data(); as d) {
+    <div role="tabpanel" [attr.aria-labelledby]="'analytics-tab-' + activeTab()" class="flex flex-col gap-6">
+    <app-analytics-kpi-grid
+      [data]="d"
+      [activeTab]="activeTab()"
+      [currency]="currency()"
+      [storageRatePerGbDay]="dailyRate()" />
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div class="lg:col-span-8">
+        <app-storage-trend-chart
+          mode="analytics"
+          [analyticsTab]="activeTab()"
+          [title]="chartTitle"
+          [currency]="currency()"
+          [points]="d.trend" />
+      </div>
+
+      <div class="lg:col-span-4 bg-white p-6 rounded-2xl border border-zinc-200 shadow-2xs space-y-5">
+        <h3 class="text-sm font-semibold text-zinc-900">
+          {{ activeTab() === 'COST' ? 'Cost by Asset Type' : 'Usage by Media Type' }}
+        </h3>
+
+        <div class="space-y-4 text-xs">
+          <div>
+            <div class="flex justify-between font-semibold text-zinc-800 mb-1">
+              <span>Videos</span>
+              <span>{{ formatBytes(d.mediaTypeUsage.videosBytes) }} ({{ d.mediaTypeUsage.videosPercentage }}%)</span>
+            </div>
+            <div class="w-full bg-zinc-100 rounded-full h-2 overflow-hidden">
+              <div class="bg-zinc-900 h-full rounded-full" [style.width.%]="d.mediaTypeUsage.videosPercentage"></div>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex justify-between font-semibold text-zinc-800 mb-1">
+              <span>Images</span>
+              <span>{{ formatBytes(d.mediaTypeUsage.imagesBytes) }} ({{ d.mediaTypeUsage.imagesPercentage }}%)</span>
+            </div>
+            <div class="w-full bg-zinc-100 rounded-full h-2 overflow-hidden">
+              <div class="bg-indigo-600 h-full rounded-full" [style.width.%]="d.mediaTypeUsage.imagesPercentage"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="pt-4 border-t border-zinc-100 space-y-2 text-xs text-zinc-500">
+          <div class="flex justify-between">
+            <span>Storage Rate:</span>
+            <span class="font-semibold text-zinc-900">{{ formattedDailyRate() }}</span>
+          </div>
+          <div class="flex justify-between">
+            <span>Billing Method:</span>
+            <span class="font-semibold text-zinc-900">Pay-As-You-Go</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    @if (activeTab() === 'CONTRIBUTORS' || contributors().length > 0) {
+      <app-analytics-contributors-table
+        [contributors]="contributors()"
+        [currency]="currency()"
+        [isLoading]="contributorsLoading()"
+        [isLoadingMore]="contributorsLoadingMore()"
+        [hasMore]="contributorsHasMore()"
+        [totalCount]="contributorsTotal()"
+        (loadMore)="loadMoreContributors()" />
+    }
+    </div>
+  } @else if (errorMessage(); as errMsg) {
+    <div role="alert" class="bg-white p-6 rounded-2xl border border-rose-200 shadow-2xs flex flex-wrap items-center justify-between gap-4">
+      <div class="space-y-1">
+        <p class="text-sm font-semibold text-rose-800">Unable to load Usage Analytics</p>
+        <p class="text-xs text-rose-700">{{ errMsg }}</p>
+      </div>
+      <button
+        type="button"
+        (click)="loadData()"
+        class="px-3.5 py-2 rounded-lg bg-zinc-900 text-white text-xs font-semibold hover:bg-zinc-800 transition cursor-pointer">
+        Retry
+      </button>
+    </div>
+  }
+</div>

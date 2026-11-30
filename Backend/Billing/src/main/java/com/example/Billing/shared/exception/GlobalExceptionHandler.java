@@ -1,8 +1,10 @@
 package com.example.Billing.shared.exception;
 
 import com.stripe.exception.SignatureVerificationException;
+import feign.FeignException;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -158,6 +160,53 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             WebRequest request) {
         return ResponseEntity.badRequest().body(buildProblemDetail(
                 HttpStatus.BAD_REQUEST, "Invalid Argument", ex.getMessage(), "bad-request", request));
+    }
+
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<ProblemDetail> handleIllegalState(
+            IllegalStateException ex,
+            WebRequest request) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(buildProblemDetail(
+                HttpStatus.CONFLICT, "Operation Conflict", ex.getMessage(), "conflict", request));
+    }
+
+    @ExceptionHandler(DuplicateKeyException.class)
+    public ResponseEntity<ProblemDetail> handleDuplicateKey(
+            DuplicateKeyException ex,
+            WebRequest request) {
+        log.warn("Duplicate billing record rejected: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(buildProblemDetail(
+                HttpStatus.CONFLICT,
+                "Duplicate Record",
+                "A conflicting billing record already exists.",
+                "conflict",
+                request));
+    }
+
+    @ExceptionHandler(UpstreamServiceException.class)
+    public ResponseEntity<ProblemDetail> handleUpstreamService(
+            UpstreamServiceException ex,
+            WebRequest request) {
+        log.error("Upstream service dependency error: {}", ex.getMessage(), ex);
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(buildProblemDetail(
+                HttpStatus.BAD_GATEWAY,
+                "Upstream Service Unavailable",
+                ex.getMessage(),
+                "upstream-unavailable",
+                request));
+    }
+
+    @ExceptionHandler(FeignException.class)
+    public ResponseEntity<ProblemDetail> handleFeignException(
+            FeignException ex,
+            WebRequest request) {
+        log.error("Inter-service Feign error (status={}): {}", ex.status(), ex.getMessage());
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(buildProblemDetail(
+                HttpStatus.BAD_GATEWAY,
+                "Upstream Service Error",
+                "A downstream service call failed cleanly.",
+                "upstream-error",
+                request));
     }
 
     @ExceptionHandler(OptimisticLockingFailureException.class)

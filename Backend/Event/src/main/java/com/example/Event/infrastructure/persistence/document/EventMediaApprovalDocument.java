@@ -37,6 +37,10 @@ public class EventMediaApprovalDocument {
 
     private ApprovalStatus status;
 
+    private String fileName;
+    private String mimeType;
+    private String mediaType;
+
     private String reviewedByUserId;  // Who approved/rejected this media
     private Instant reviewedAt;
 
@@ -44,6 +48,7 @@ public class EventMediaApprovalDocument {
 
     private Instant createdAt;
     private Instant updatedAt;
+    private Instant deletedAt;
 
     /**
      * Check if approval is pending review

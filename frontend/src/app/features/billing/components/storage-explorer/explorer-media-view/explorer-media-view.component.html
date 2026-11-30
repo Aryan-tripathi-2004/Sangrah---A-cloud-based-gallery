@@ -1,0 +1,124 @@
+@if (isLoading() && items().length === 0) {
+  <div class="space-y-2 py-6 animate-pulse">
+    <div class="h-10 bg-zinc-100 rounded-lg"></div>
+    <div class="h-10 bg-zinc-100 rounded-lg"></div>
+    <div class="h-10 bg-zinc-100 rounded-lg"></div>
+    <div class="h-10 bg-zinc-100 rounded-lg"></div>
+  </div>
+} @else if (items().length === 0) {
+  <div class="py-16 text-center text-zinc-400">
+    <svg class="w-12 h-12 mx-auto text-zinc-300 mb-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" />
+    </svg>
+    <p class="text-sm font-medium text-zinc-600">No media items in this folder</p>
+    <p class="text-xs text-zinc-400 mt-1">Files in this time period will appear here.</p>
+  </div>
+} @else {
+  <div #explorerScrollRoot tabindex="0" role="region" aria-labelledby="explorer-media-caption" class="max-h-[60vh] overflow-y-auto overflow-x-auto pr-1 space-y-3">
+    @if (viewMode() === 'LIST') {
+      <div class="border border-zinc-100 rounded-xl">
+        <table class="w-full text-left text-xs">
+          <caption id="explorer-media-caption" class="sr-only">Storage explorer media files</caption>
+          <thead class="sticky top-0 z-10 bg-zinc-50 border-b border-zinc-200 text-zinc-500">
+            <tr>
+              <th scope="col" class="py-2.5 px-3 font-medium">Media</th>
+              <th scope="col" class="py-2.5 px-3 font-medium">Type</th>
+              <th scope="col" class="py-2.5 px-3 font-medium">Location</th>
+              <th scope="col" class="py-2.5 px-3 font-medium">Size</th>
+              <th scope="col" class="py-2.5 px-3 font-medium">{{ folderType() === 'DELETED_MEDIA' ? 'Deleted By' : 'Uploaded By' }}</th>
+              <th scope="col" class="py-2.5 px-3 font-medium">{{ folderType() === 'DELETED_MEDIA' ? 'Deleted At' : 'Uploaded At' }}</th>
+              <th scope="col" class="py-2.5 px-3 font-medium text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-zinc-100">
+            @for (item of items(); track item.id) {
+              <tr (click)="mediaSelected.emit(item)" class="hover:bg-zinc-50 cursor-pointer transition">
+                <td class="py-2.5 px-3 flex items-center gap-2.5 font-medium text-zinc-900">
+                  <div class="w-8 h-8 rounded-md bg-zinc-100 shrink-0 border border-zinc-200 relative overflow-hidden flex items-center justify-center">
+                    <svg class="w-4 h-4 text-zinc-400 absolute" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                    </svg>
+                    @if (item.mediaType === 'VIDEO') {
+                      <video [src]="getMediaUrl(item.id) + '#t=0.1'" preload="metadata" muted playsinline class="w-full h-full object-cover relative z-10"></video>
+                    } @else {
+                      <img [src]="getMediaUrl(item.id)" loading="lazy" (error)="hideOnError($event)" class="w-full h-full object-cover relative z-10" alt="" />
+                    }
+                  </div>
+                  <div class="truncate max-w-[180px]">
+                    <span class="truncate block">{{ item.fileName }}</span>
+                    @if (item.classificationTag === 'EVENT_COVER') {
+                      <span class="inline-block text-[9px] font-bold text-purple-700 bg-purple-50 border border-purple-200 px-1.5 py-0.2 rounded-xs">Cover</span>
+                    }
+                  </div>
+                </td>
+                <td class="py-2.5 px-3 text-zinc-600">{{ item.mediaType }}</td>
+                <td class="py-2.5 px-3 text-zinc-600 truncate max-w-[150px]">{{ item.originalLocation }}</td>
+                <td class="py-2.5 px-3 font-medium text-zinc-900">{{ formatBytes(item.sizeBytes) }}</td>
+                <td class="py-2.5 px-3 text-zinc-600">
+                  <div class="flex items-center gap-2">
+                    <app-user-avatar
+                      [name]="folderType() === 'DELETED_MEDIA' ? (item.deletedByName || item.uploaderName || 'User') : (item.uploaderName || 'User')"
+                      [avatarUrl]="folderType() === 'DELETED_MEDIA' ? (item.deletedByAvatarUrl || item.uploaderAvatarUrl) : item.uploaderAvatarUrl"
+                      size="xs"
+                      tone="dark"
+                      [decorative]="true" />
+                    <span class="truncate max-w-[120px]">{{ folderType() === 'DELETED_MEDIA' ? (item.deletedByName || item.uploaderName || 'User') : (item.uploaderName || 'User') }}</span>
+                  </div>
+                </td>
+                <td class="py-2.5 px-3 text-zinc-500 text-[11px]">{{ (item.deletedAt || item.uploadedAt) | date:'MMM d, HH:mm' }}</td>
+                <td class="py-2.5 px-3 text-right">
+                  @if (folderType() === 'DELETED_MEDIA') {
+                    <app-explorer-deleted-media
+                      [mediaId]="item.id"
+                      [compact]="true"
+                      (restoreRequested)="restoreRequested.emit($event)"
+                      (permanentDeleteRequested)="permanentDeleteRequested.emit($event)" />
+                  } @else {
+                    <button type="button" (click)="mediaSelected.emit(item); $event.stopPropagation()" class="text-zinc-400 hover:text-zinc-900 text-xs font-medium cursor-pointer">
+                      Details →
+                    </button>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+        @for (item of items(); track item.id) {
+          <div (click)="mediaSelected.emit(item)" class="group relative bg-zinc-50 rounded-xl overflow-hidden border border-zinc-200 hover:border-zinc-400 transition cursor-pointer shadow-2xs">
+            <div class="aspect-4/3 w-full bg-zinc-100 relative overflow-hidden flex items-center justify-center">
+              @if (item.mediaType === 'VIDEO') {
+                <video [src]="getMediaUrl(item.id) + '#t=0.1'" preload="metadata" muted playsinline class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200 relative z-10"></video>
+                <span class="absolute bottom-2 right-2 text-[9px] font-bold text-white bg-black/70 backdrop-blur-xs px-1.5 py-0.5 rounded-md flex items-center gap-1 z-20">▶ Video</span>
+              } @else {
+                <img [src]="getMediaUrl(item.id)" loading="lazy" (error)="hideOnError($event)" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200 relative z-10" alt="" />
+              }
+              @if (item.classificationTag === 'EVENT_COVER') {
+                <span class="absolute top-2 left-2 text-[9px] font-bold text-white bg-purple-700/90 backdrop-blur-xs px-2 py-0.5 rounded-full shadow-xs z-20">Cover</span>
+              }
+            </div>
+            <div class="p-2.5">
+              <p class="text-xs font-semibold text-zinc-900 truncate">{{ item.fileName }}</p>
+              <div class="flex items-center justify-between text-[11px] text-zinc-500 mt-1">
+                <span>{{ formatBytes(item.sizeBytes) }}</span>
+                <span>{{ item.originalLocation.split(' > ')[0] }}</span>
+              </div>
+            </div>
+          </div>
+        }
+      </div>
+    }
+
+    <app-infinite-scroll-trigger
+      [hasMore]="hasMore()"
+      [isLoading]="isLoading()"
+      [isLoadingMore]="isLoadingMore()"
+      [itemCount]="items().length"
+      [totalCount]="totalItems()"
+      [scrollContainer]="explorerScrollRoot"
+      itemLabel="files"
+      (loadMore)="loadMore.emit()" />
+  </div>
+}

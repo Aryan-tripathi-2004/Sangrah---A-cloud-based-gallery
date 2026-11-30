@@ -13,13 +13,15 @@ import com.example.Event.api.dto.response.AccessRequestsResponse;
 import com.example.Event.api.dto.response.AccessRevocationResponse;
 import com.example.Event.api.dto.response.AccessStatusResponse;
 import com.example.Event.application.service.interfaces.IEventAccessService;
+import com.example.Event.application.service.interfaces.IEventActivityLogService;
 import com.example.Event.application.service.interfaces.IEventCollaboratorService;
 import com.example.Event.application.service.interfaces.IEventInternalService;
-import com.example.Event.infrastructure.client.EmailServiceClient;
+import com.example.Event.application.service.interfaces.IEmailNotificationService;
 import com.example.Event.infrastructure.client.NotificationIntegrationService;
 import com.example.Event.infrastructure.client.UserIntegrationService;
 import com.example.Event.infrastructure.mapper.EventAccessMapper;
 import com.example.Event.infrastructure.persistence.document.EventAccessRequestDocument;
+import com.example.Event.infrastructure.persistence.document.EventActivityLogDocument;
 import com.example.Event.api.dto.response.EventInternalDTO;
 import com.example.Event.infrastructure.persistence.repository.EventAccessRequestRepository;
 import com.example.Event.shared.enums.AccessStatus;
@@ -53,11 +55,12 @@ public class EventAccessServiceImpl implements IEventAccessService {
 
     private final EventAccessRequestRepository accessRequestRepository;
     private final NotificationIntegrationService notificationIntegrationService;
-    private final EmailServiceClient emailServiceClient;
+    private final IEmailNotificationService emailNotificationService;
     private final IEventInternalService eventService;
     private final IEventCollaboratorService collaboratorService;
     private final UserIntegrationService userIntegrationService;
     private final EventAccessMapper accessMapper;
+    private final IEventActivityLogService activityLogService;
 
     @Override
     @Transactional
@@ -147,6 +150,18 @@ public class EventAccessServiceImpl implements IEventAccessService {
                 approvalDuration,
                 accessExpiresAt);
 
+        activityLogService.logActivity(EventActivityLogDocument.builder()
+                .eventId(eventId)
+                .eventTitle(event != null ? event.title() : "Event")
+                .ownerUserId(event != null ? event.ownerUserId() : userId)
+                .actorUserId(userId)
+                .actorName(userIntegrationService.getUserDisplayName(userId))
+                .actorRole("COLLABORATOR")
+                .actionType("GUEST_ADDED")
+                .details("Guest access approved for: " + userIntegrationService.getUserDisplayName(approved.getRequesterUserId()))
+                .timestamp(Instant.now())
+                .build());
+
         return accessMapper.toApprovalResponse(approved, approvalDuration, accessExpiresAt, "Access request approved");
     }
 
@@ -179,6 +194,19 @@ public class EventAccessServiceImpl implements IEventAccessService {
         }
 
         revokeAccess(event, accessRequest.getRequesterUserId(), userId);
+
+        activityLogService.logActivity(EventActivityLogDocument.builder()
+                .eventId(eventId)
+                .eventTitle(event != null ? event.title() : "Event")
+                .ownerUserId(event != null ? event.ownerUserId() : userId)
+                .actorUserId(userId)
+                .actorName(userIntegrationService.getUserDisplayName(userId))
+                .actorRole("COLLABORATOR")
+                .actionType("GUEST_REMOVED")
+                .details("Guest access revoked for: " + userIntegrationService.getUserDisplayName(accessRequest.getRequesterUserId()))
+                .timestamp(Instant.now())
+                .build());
+
         return accessMapper.toRevocationResponse(STATUS_REVOKED, "Access revoked successfully");
     }
 
@@ -460,7 +488,7 @@ public class EventAccessServiceImpl implements IEventAccessService {
         try {
             String ownerEmail = userIntegrationService.getUserEmail(event.ownerUserId());
             String requesterEmail = userIntegrationService.getUserEmail(requesterUserId);
-            emailServiceClient.sendAccessRequestEmail(ownerEmail, event.title(), requesterEmail);
+            emailNotificationService.sendAccessRequestEmail(ownerEmail, event.title(), requesterEmail);
         } catch (Exception e) {
             log.warn("Failed to send access request email: {}", e.getMessage());
         }
@@ -475,7 +503,7 @@ public class EventAccessServiceImpl implements IEventAccessService {
 
         try {
             String requesterEmail = userIntegrationService.getUserEmail(requesterUserId);
-            emailServiceClient.sendAccessApprovedEmail(requesterEmail, event.title());
+            emailNotificationService.sendAccessApprovedEmail(requesterEmail, event.title());
         } catch (Exception e) {
             log.warn("Failed to send access approval email: {}", e.getMessage());
         }
@@ -490,7 +518,7 @@ public class EventAccessServiceImpl implements IEventAccessService {
 
         try {
             String requesterEmail = userIntegrationService.getUserEmail(requesterUserId);
-            emailServiceClient.sendAccessRejectedEmail(requesterEmail, event.title(), rejectionReason);
+            emailNotificationService.sendAccessRejectedEmail(requesterEmail, event.title(), rejectionReason);
         } catch (Exception e) {
             log.warn("Failed to send access rejection email: {}", e.getMessage());
         }
@@ -505,20 +533,14 @@ public class EventAccessServiceImpl implements IEventAccessService {
 
         try {
             String userEmail = userIntegrationService.getUserEmail(requesterUserId);
-            emailServiceClient.sendAccessRevokedEmail(userEmail, event.title());
+            emailNotificationService.sendAccessRevokedEmail(userEmail, event.title());
         } catch (Exception e) {
             log.warn("Failed to send access revocation email: {}", e.getMessage());
         }
     }
 
     private AccessRequestResponse enrichAccessRequest(EventAccessRequestDocument accessRequest) {
-        String displayName;
-        try {
-            displayName = userIntegrationService.getUserDisplayName(accessRequest.getRequesterUserId());
-        } catch (Exception e) {
-            log.warn("Could not fetch displayName for {}: {}", accessRequest.getRequesterUserId(), e.getMessage());
-            displayName = accessRequest.getRequesterUserId();
-        }
-        return accessMapper.toAccessRequestResponse(accessRequest, displayName);
+        UserIntegrationService.UserProfile profile = userIntegrationService.getUserProfile(accessRequest.getRequesterUserId());
+        return accessMapper.toAccessRequestResponse(accessRequest, profile.displayName(), profile.avatarUrl());
     }
 }

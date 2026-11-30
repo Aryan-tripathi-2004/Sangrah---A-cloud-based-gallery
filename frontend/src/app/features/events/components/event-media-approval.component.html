@@ -56,8 +56,14 @@
               (click)="selectedUploader = group"
               class="rounded-lg bg-slate-800/30 border border-slate-700/50 hover:border-blue-500 cursor-pointer transition p-6 space-y-4">
               <!-- Uploader Info -->
-              <div>
-                <p class="text-lg font-bold">👤 {{ getUploaderDisplayName(group) }}</p>
+              <div class="flex items-center gap-3">
+                <app-user-avatar
+                  [name]="getUploaderDisplayName(group)"
+                  [avatarUrl]="group.uploaderAvatarUrl"
+                  size="lg"
+                  tone="indigo"
+                  [decorative]="true" />
+                <p class="text-lg font-bold truncate">{{ getUploaderDisplayName(group) }}</p>
               </div>
               <!-- Media Counts -->
               <div class="grid grid-cols-3 gap-3">
@@ -117,9 +123,17 @@
           class="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg font-semibold transition">
           ← Back to Uploaders
         </button>
-        <div>
-          <h3 class="text-xl font-bold">👤 {{ getUploaderDisplayName(selectedUploader) }}</h3>
-          <p class="text-sm text-slate-400">{{ selectedUploader.mediaList.length }} submissions</p>
+        <div class="flex items-center gap-3">
+          <app-user-avatar
+            [name]="getUploaderDisplayName(selectedUploader)"
+            [avatarUrl]="selectedUploader.uploaderAvatarUrl"
+            size="lg"
+            tone="indigo"
+            [decorative]="true" />
+          <div>
+            <h3 class="text-xl font-bold">{{ getUploaderDisplayName(selectedUploader) }}</h3>
+            <p class="text-sm text-slate-400">{{ selectedUploader.mediaList.length }} submissions</p>
+          </div>
         </div>
       </div>
       <!-- Filter Tabs for Media -->
