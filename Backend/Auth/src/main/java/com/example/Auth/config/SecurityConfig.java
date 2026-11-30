@@ -1,5 +1,6 @@
 package com.example.Auth.config;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -28,11 +29,14 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.List;
+import java.util.Map;
 
 @Configuration
 @EnableWebSecurity
 @RequiredArgsConstructor
 public class SecurityConfig {
+
+    private final ObjectMapper objectMapper;
 
     @Value("${security.header.user-id:X-User-Id}")
     private String userIdHeader;
@@ -91,7 +95,7 @@ public class SecurityConfig {
 
                 if (path != null && (path.startsWith("/internal/") || path.contains("/internal/"))) {
                     if (!validInternalToken) {
-                        rejectForbidden(response, path, "Valid internal service token is required");
+                        rejectForbidden(response, "Valid internal service token is required");
                         return;
                     }
                     var internalAuth = new UsernamePasswordAuthenticationToken(
@@ -108,7 +112,7 @@ public class SecurityConfig {
                         && SecurityContextHolder.getContext().getAuthentication() == null) {
                     String normalizedRole = (role != null && !role.isBlank()) ? role.trim().toUpperCase() : "USER";
                     if ("SYSTEM".equals(normalizedRole) || "INTERNAL".equals(normalizedRole)) {
-                        rejectForbidden(response, path, "Invalid role for external user route");
+                        rejectForbidden(response, "Invalid role for external user route");
                         return;
                     }
                     String resolvedRole = normalizedRole.startsWith("ROLE_") ? normalizedRole : "ROLE_" + normalizedRole;
@@ -131,11 +135,16 @@ public class SecurityConfig {
                 providedToken.getBytes(StandardCharsets.UTF_8));
     }
 
-    private void rejectForbidden(HttpServletResponse response, String path, String detail) throws IOException {
+    private void rejectForbidden(HttpServletResponse response, String detail) throws IOException {
         response.setStatus(HttpStatus.FORBIDDEN.value());
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        response.getWriter().write("{\"type\":\"https://api.sangrah.com/errors/forbidden\",\"title\":\"Forbidden\",\"status\":403,\"detail\":\""
-                + detail + "\",\"instance\":\"" + (path != null ? path : "") + "\"}");
+        response.setHeader("X-Content-Type-Options", "nosniff");
+        objectMapper.writeValue(response.getOutputStream(), Map.of(
+                "type", "https://api.sangrah.com/errors/forbidden",
+                "title", "Forbidden",
+                "status", HttpStatus.FORBIDDEN.value(),
+                "detail", detail
+        ));
     }
 }

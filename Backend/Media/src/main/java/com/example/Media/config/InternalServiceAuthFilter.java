@@ -1,9 +1,11 @@
 package com.example.Media.config;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
@@ -18,14 +20,18 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Rejects direct external requests to internal and downstream API endpoints that lack a valid perimeter token.
  */
 @Slf4j
 @Component
+@RequiredArgsConstructor
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
 public class InternalServiceAuthFilter extends OncePerRequestFilter {
+
+    private final ObjectMapper objectMapper;
 
     public static final String VALID_INTERNAL_TOKEN_ATTR = "SANGRAH_VALID_INTERNAL_TOKEN";
 
@@ -60,7 +66,7 @@ public class InternalServiceAuthFilter extends OncePerRequestFilter {
         if (isInternalPath) {
             if (!validToken) {
                 log.warn("Blocked unauthorized internal request to {}", path);
-                writeForbidden(response, path, "Missing or invalid internal service token");
+                writeForbidden(response, "Missing or invalid internal service token");
                 return;
             }
             filterChain.doFilter(request, response);
@@ -69,7 +75,7 @@ public class InternalServiceAuthFilter extends OncePerRequestFilter {
 
         if (!isPublicPath(path) && !validToken) {
             log.warn("Blocked direct bypass request without gateway/internal token to {}", path);
-            writeForbidden(response, path, "Direct unauthenticated service access is prohibited");
+            writeForbidden(response, "Direct unauthenticated service access is prohibited");
             return;
         }
 
@@ -93,11 +99,16 @@ public class InternalServiceAuthFilter extends OncePerRequestFilter {
                 provided.getBytes(StandardCharsets.UTF_8));
     }
 
-    private void writeForbidden(HttpServletResponse response, String path, String detail) throws IOException {
+    private void writeForbidden(HttpServletResponse response, String detail) throws IOException {
         response.setStatus(HttpStatus.FORBIDDEN.value());
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        response.getWriter().write("{\"type\":\"https://api.sangrah.com/errors/forbidden\",\"title\":\"Forbidden\",\"status\":403,\"detail\":\""
-                + detail + "\",\"instance\":\"" + (path != null ? path : "") + "\"}");
+        response.setHeader("X-Content-Type-Options", "nosniff");
+        objectMapper.writeValue(response.getOutputStream(), Map.of(
+                "type", "https://api.sangrah.com/errors/forbidden",
+                "title", "Forbidden",
+                "status", HttpStatus.FORBIDDEN.value(),
+                "detail", detail
+        ));
     }
 }
