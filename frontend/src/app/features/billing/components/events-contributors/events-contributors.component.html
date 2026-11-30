@@ -1,0 +1,165 @@
+<div class="flex flex-col gap-6">
+  @if (isLoading()) {
+    <div class="grid grid-cols-12 gap-6 animate-pulse">
+      <div class="col-span-4 h-96 bg-zinc-200 rounded-2xl"></div>
+      <div class="col-span-8 h-96 bg-zinc-200 rounded-2xl"></div>
+    </div>
+  } @else if (errorMessage(); as errMsg) {
+    <div role="alert" class="bg-white p-6 rounded-2xl border border-rose-200 shadow-2xs flex flex-wrap items-center justify-between gap-4">
+      <div class="space-y-1">
+        <p class="text-sm font-semibold text-rose-800">Unable to load Events &amp; Contributors</p>
+        <p class="text-xs text-rose-700">{{ errMsg }}</p>
+      </div>
+      <button
+        type="button"
+        (click)="loadEvents(0, false)"
+        class="px-3.5 py-2 rounded-lg bg-zinc-900 text-white text-xs font-semibold hover:bg-zinc-800 transition cursor-pointer">
+        Retry
+      </button>
+    </div>
+  } @else if (events().length === 0) {
+    <div class="bg-white p-12 text-center rounded-2xl border border-zinc-200 text-zinc-500">
+      <p class="text-sm font-semibold">No events found in this date range.</p>
+    </div>
+  } @else {
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div class="lg:col-span-4 bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs space-y-3 flex flex-col">
+        <div class="flex items-center justify-between pb-2 border-b border-zinc-100">
+          <h2 class="text-xs font-bold text-zinc-900 uppercase tracking-wider">Events ({{ eventsTotal() || events().length }})</h2>
+          <a routerLink="/event" class="text-xs font-semibold text-zinc-900 hover:text-zinc-600 transition">+ Create Event</a>
+        </div>
+
+        <div #eventsScrollRoot class="space-y-2 max-h-[65vh] overflow-y-auto pr-1">
+          @for (ev of events(); track ev.eventId) {
+            <button
+              type="button"
+              (click)="selectEvent(ev.eventId)"
+              class="w-full text-left p-3 rounded-xl border transition flex items-center justify-between cursor-pointer"
+              [class.bg-zinc-900]="selectedEventId() === ev.eventId" [class.text-white]="selectedEventId() === ev.eventId" [class.border-zinc-900]="selectedEventId() === ev.eventId"
+              [class.bg-white]="selectedEventId() !== ev.eventId" [class.text-zinc-900]="selectedEventId() !== ev.eventId" [class.border-zinc-200]="selectedEventId() !== ev.eventId" [class.hover:border-zinc-400]="selectedEventId() !== ev.eventId">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-10 h-10 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden relative border"
+                  [class.bg-zinc-800]="selectedEventId() === ev.eventId" [class.border-zinc-700]="selectedEventId() === ev.eventId"
+                  [class.bg-zinc-100]="selectedEventId() !== ev.eventId" [class.border-zinc-200]="selectedEventId() !== ev.eventId">
+                  @if (ev.coverMediaId) {
+                    <img [src]="getMediaUrl(ev.coverMediaId)" (error)="hideOnError($event)" class="w-full h-full object-cover relative z-10" alt="" />
+                  }
+                  <span class="text-xs font-bold uppercase select-none absolute" [class.text-white]="selectedEventId() === ev.eventId" [class.text-zinc-600]="selectedEventId() !== ev.eventId">
+                    {{ ev.eventName.slice(0, 2).toUpperCase() }}
+                  </span>
+                </div>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <p class="font-semibold text-xs truncate">{{ ev.eventName }}</p>
+                    @if (ev.visibility === 'PRIVATE') {
+                      <span class="text-[9px] font-semibold px-1 rounded-xs" [class.bg-zinc-700]="selectedEventId() === ev.eventId" [class.text-zinc-300]="selectedEventId() === ev.eventId" [class.bg-zinc-100]="selectedEventId() !== ev.eventId" [class.text-zinc-600]="selectedEventId() !== ev.eventId">Private</span>
+                    } @else if (ev.visibility === 'PROTECTED') {
+                      <span class="text-[9px] font-semibold px-1 rounded-xs" [class.bg-blue-900]="selectedEventId() === ev.eventId" [class.text-blue-200]="selectedEventId() === ev.eventId" [class.bg-blue-50]="selectedEventId() !== ev.eventId" [class.text-blue-700]="selectedEventId() !== ev.eventId">Protected</span>
+                    } @else {
+                      <span class="text-[9px] font-semibold px-1 rounded-xs" [class.bg-emerald-900]="selectedEventId() === ev.eventId" [class.text-emerald-200]="selectedEventId() === ev.eventId" [class.bg-emerald-50]="selectedEventId() !== ev.eventId" [class.text-emerald-700]="selectedEventId() !== ev.eventId">Public</span>
+                    }
+                  </div>
+                  <p class="text-[11px] opacity-70 truncate mt-0.5">{{ formatBytes(ev.totalSize) }} • {{ formatCurrency(ev.totalBill) }}</p>
+                </div>
+              </div>
+              <svg class="w-4 h-4 opacity-50 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+          }
+
+          <app-infinite-scroll-trigger
+            [hasMore]="eventsHasMore()"
+            [isLoading]="isLoading()"
+            [isLoadingMore]="eventsLoadingMore()"
+            [itemCount]="events().length"
+            [totalCount]="eventsTotal()"
+            [scrollContainer]="eventsScrollRoot"
+            itemLabel="events"
+            (loadMore)="loadMoreEvents()" />
+        </div>
+      </div>
+
+      @if (getSelectedEvent(); as ev) {
+        <div class="lg:col-span-8 bg-white p-6 rounded-2xl border border-zinc-200 shadow-2xs flex flex-col gap-6 min-w-0">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-zinc-100">
+            <div>
+              <div class="flex items-center gap-2">
+                <h2 class="text-lg font-bold text-zinc-900">{{ ev.eventName }}</h2>
+                @if (ev.visibility === 'PRIVATE') {
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-zinc-100 text-zinc-700 border border-zinc-200">Private</span>
+                } @else if (ev.visibility === 'PROTECTED') {
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">Protected</span>
+                } @else {
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Public</span>
+                }
+              </div>
+              <p class="text-xs text-zinc-500 mt-0.5">Total Storage: {{ formatBytes(ev.totalSize) }} • Total Bill: {{ formatCurrency(ev.totalBill) }}</p>
+            </div>
+            <div class="flex items-center gap-2 text-xs text-zinc-600">
+              <span class="px-2.5 py-1 bg-zinc-50 border border-zinc-200 rounded-lg">Covers: {{ formatBytes(ev.coversSize) }} ({{ formatCurrency(ev.coversCost) }})</span>
+              <span class="px-2.5 py-1 bg-zinc-50 border border-zinc-200 rounded-lg">Images: {{ formatBytes(ev.eventImagesSize) }}</span>
+              <span class="px-2.5 py-1 bg-zinc-50 border border-zinc-200 rounded-lg">Videos: {{ formatBytes(ev.eventVideosSize) }}</span>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2 border-b border-zinc-200 pb-3">
+            @for (tab of [{ id: 'OVERVIEW', label: 'Overview' }, { id: 'CONTRIBUTORS', label: 'Contributors' }, { id: 'MEDIA', label: 'Media' }, { id: 'ACTIVITY', label: 'Activity' }]; track tab.id) {
+              <button type="button" (click)="setSubTab($any(tab.id))" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer"
+                [class.bg-zinc-900]="activeSubTab() === tab.id" [class.text-white]="activeSubTab() === tab.id"
+                [class.text-zinc-600]="activeSubTab() !== tab.id" [class.hover:bg-zinc-100]="activeSubTab() !== tab.id">
+                {{ tab.label }}
+              </button>
+            }
+          </div>
+
+          @switch (activeSubTab()) {
+            @case ('OVERVIEW') { <app-event-detail-overview [eventItem]="ev" /> }
+            @case ('CONTRIBUTORS') {
+              <app-event-detail-contributors
+                [eventItem]="ev"
+                [contributors]="eventContributors()"
+                [isLoading]="contributorsLoading()"
+                [isLoadingMore]="contributorsLoadingMore()"
+                [hasMore]="contributorsHasMore()"
+                [totalCount]="contributorsTotal()"
+                (loadMore)="loadMoreContributors()" />
+            }
+            @case ('MEDIA') {
+              <app-event-detail-media
+                [eventItem]="ev"
+                [items]="eventMediaItems()"
+                [isLoading]="eventMediaLoading()"
+                [isLoadingMore]="eventMediaLoadingMore()"
+                [hasMore]="eventMediaHasMore()"
+                [totalCount]="eventMediaTotal()"
+                [selectedFilter]="selectedMediaFilter()"
+                [searchQuery]="eventMediaSearch()"
+                [viewMode]="mediaViewMode()"
+                (filterChange)="setMediaFilter($event)"
+                (searchChange)="onMediaSearchInput($event)"
+                (viewModeChange)="mediaViewMode.set($event)"
+                (mediaSelected)="selectedMediaDetail.set($event)"
+                (loadMore)="loadMoreEventMedia()" />
+            }
+            @case ('ACTIVITY') {
+              <app-event-detail-activity
+                [activities]="eventActivities()"
+                [isLoading]="eventActivityLoading()"
+                [isLoadingMore]="eventActivityLoadingMore()"
+                [hasMore]="eventActivityHasMore()"
+                [totalCount]="eventActivityTotal()"
+                [selectedFilter]="selectedActivityFilter()"
+                [searchQuery]="eventActivitySearch()"
+                (filterChange)="setActivityFilter($event)"
+                (searchChange)="onActivitySearchInput($event)"
+                (loadMore)="loadMoreEventActivity()" />
+            }
+          }
+        </div>
+      }
+    </div>
+  }
+
+  <app-explorer-media-drawer [media]="selectedMediaDetail()" (closed)="selectedMediaDetail.set(null)" />
+</div>

@@ -1,0 +1,117 @@
+<div class="space-y-4">
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div class="flex items-center gap-2 text-xs">
+      <button type="button" (click)="filterChange.emit('ALL')" class="px-3 py-1 rounded-lg font-semibold transition cursor-pointer"
+        [class.bg-zinc-900]="selectedFilter() === 'ALL'" [class.text-white]="selectedFilter() === 'ALL'"
+        [class.bg-zinc-100]="selectedFilter() !== 'ALL'" [class.text-zinc-700]="selectedFilter() !== 'ALL'">
+        All ({{ totalCount() || activities().length }})
+      </button>
+      <button type="button" (click)="filterChange.emit('UPLOAD')" class="px-3 py-1 rounded-lg font-medium transition cursor-pointer"
+        [class.bg-zinc-900]="selectedFilter() === 'UPLOAD'" [class.text-white]="selectedFilter() === 'UPLOAD'"
+        [class.bg-zinc-100]="selectedFilter() !== 'UPLOAD'" [class.text-zinc-700]="selectedFilter() !== 'UPLOAD'">
+        ↑ Uploads
+      </button>
+      <button type="button" (click)="filterChange.emit('DELETE')" class="px-3 py-1 rounded-lg font-medium transition cursor-pointer"
+        [class.bg-zinc-900]="selectedFilter() === 'DELETE'" [class.text-white]="selectedFilter() === 'DELETE'"
+        [class.bg-zinc-100]="selectedFilter() !== 'DELETE'" [class.text-zinc-700]="selectedFilter() !== 'DELETE'">
+        ↓ Deletions
+      </button>
+      <button type="button" (click)="filterChange.emit('COVER')" class="px-3 py-1 rounded-lg font-medium transition cursor-pointer"
+        [class.bg-purple-700]="selectedFilter() === 'COVER'" [class.text-white]="selectedFilter() === 'COVER'"
+        [class.bg-zinc-100]="selectedFilter() !== 'COVER'" [class.text-zinc-700]="selectedFilter() !== 'COVER'">
+        Event Covers
+      </button>
+    </div>
+
+    <div class="relative w-52">
+      <input type="text" [ngModel]="searchQuery()" (ngModelChange)="searchChange.emit($event)" aria-label="Search event activity" placeholder="Search activity..."
+        class="w-full text-xs pl-7 pr-3 py-1.5 border border-zinc-200 rounded-lg bg-zinc-50/50 focus:bg-white focus:outline-hidden focus:ring-1 focus:ring-zinc-900" />
+      <svg class="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+      </svg>
+    </div>
+  </div>
+
+  @if (isLoading() && activities().length === 0) {
+    <div class="space-y-2 py-4 animate-pulse">
+      <div class="h-10 bg-zinc-100 rounded-lg"></div>
+      <div class="h-10 bg-zinc-100 rounded-lg"></div>
+      <div class="h-10 bg-zinc-100 rounded-lg"></div>
+    </div>
+  } @else if (activities().length === 0) {
+    <div class="py-12 text-center text-zinc-400 bg-zinc-50 rounded-xl border border-zinc-200">
+      <p class="text-xs font-semibold text-zinc-600">No activity logged for this event</p>
+      <p class="text-[11px] text-zinc-400 mt-0.5">Uploads, approvals, and deletions will appear in this audit log.</p>
+    </div>
+  } @else {
+    <div #eventActivityScrollRoot tabindex="0" role="region" aria-labelledby="event-activity-caption" class="max-h-[58vh] overflow-y-auto overflow-x-auto border border-zinc-200 rounded-xl">
+      <table class="w-full text-left text-xs">
+        <caption id="event-activity-caption" class="sr-only">Event activity audit log</caption>
+        <thead class="sticky top-0 z-10 bg-zinc-50 border-b border-zinc-200 text-zinc-500 font-semibold">
+          <tr>
+            <th scope="col" class="py-2.5 px-3">ACTIVITY</th>
+            <th scope="col" class="py-2.5 px-3">Details</th>
+            <th scope="col" class="py-2.5 px-3">Contributor</th>
+            <th scope="col" class="py-2.5 px-3">Size Change</th>
+            <th scope="col" class="py-2.5 px-3">Timestamp</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-zinc-100 text-zinc-700">
+          @for (act of activities(); track act.id) {
+            <tr class="hover:bg-zinc-50/70 transition">
+              <td class="py-2.5 px-3 font-bold">
+                @let actLabel = act.action || 'ACTIVITY';
+                @if (actLabel === 'UPLOAD' || actLabel === 'COVER_UPLOADED') {
+                  <span class="text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md flex items-center gap-1 w-max">↑ {{ actLabel }}</span>
+                } @else if (actLabel === 'DELETE' || actLabel === 'PERMANENT_DELETE') {
+                  <span class="text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md flex items-center gap-1 w-max">↓ {{ actLabel }}</span>
+                } @else {
+                  <span class="text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-md flex items-center gap-1 w-max">{{ actLabel }}</span>
+                }
+              </td>
+              <td class="py-2.5 px-3">
+                <div class="font-medium text-zinc-900 truncate max-w-[200px]">
+                  {{ (act.fileName && act.fileName !== '-') ? act.fileName : (act.details || 'Activity') }}
+                </div>
+                <div class="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                  @if (act.fileName && act.fileName !== '-' && act.mediaType && act.mediaType !== '-') {
+                    <span class="text-[10px] text-zinc-400">{{ act.mediaType }}</span>
+                  }
+                  @if (act.classificationTag === 'EVENT_COVER') {
+                    <span class="px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 text-[9px] font-bold">EVENT_COVER</span>
+                  }
+                </div>
+              </td>
+              <td class="py-2.5 px-3">
+                <div class="flex items-center gap-2.5">
+                  <app-user-avatar [name]="act.actorName || 'User'" [avatarUrl]="act.actorAvatarUrl" size="sm" tone="dark" [decorative]="true" />
+                  <div>
+                    <div class="font-medium text-zinc-900">{{ act.actorName || 'User' }}</div>
+                    <div class="text-[10px] text-zinc-400">{{ act.role || 'USER' }}</div>
+                  </div>
+                </div>
+              </td>
+              <td class="py-2.5 px-3 font-semibold"
+                [class.text-emerald-700]="(act.sizeDeltaBytes ?? 0) > 0"
+                [class.text-rose-700]="(act.sizeDeltaBytes ?? 0) < 0"
+                [class.text-zinc-400]="(act.sizeDeltaBytes ?? 0) === 0">
+                {{ formatSignedBytes(act.sizeDeltaBytes ?? 0) }}
+              </td>
+              <td class="py-2.5 px-3 text-zinc-500 whitespace-nowrap">{{ act.timestamp | date:'MMM d, HH:mm' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+
+      <app-infinite-scroll-trigger
+        [hasMore]="hasMore()"
+        [isLoading]="isLoading()"
+        [isLoadingMore]="isLoadingMore()"
+        [itemCount]="activities().length"
+        [totalCount]="totalCount()"
+        [scrollContainer]="eventActivityScrollRoot"
+        itemLabel="activities"
+        (loadMore)="loadMore.emit()" />
+    </div>
+  }
+</div>

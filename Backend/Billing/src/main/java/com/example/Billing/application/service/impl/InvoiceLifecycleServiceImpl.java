@@ -2,14 +2,11 @@ package com.example.Billing.application.service.impl;
 
 import com.example.Billing.api.dto.response.InvoiceDTO;
 import com.example.Billing.api.dto.response.PaymentDTO;
-import com.example.Billing.api.dto.response.UserBillingSettingsDTO;
 import com.example.Billing.application.service.interfaces.ICostEstimationService;
 import com.example.Billing.application.service.interfaces.IInvoiceLifecycleService;
+import com.example.Billing.application.service.interfaces.IInvoiceNotificationService;
 import com.example.Billing.application.service.interfaces.IPDFGenerationService;
 import com.example.Billing.application.service.interfaces.IStripeIntegrationService;
-import com.example.Billing.infrastructure.client.AuthServiceClient;
-import com.example.Billing.infrastructure.client.EmailServiceClient;
-import com.example.Billing.infrastructure.client.dto.AuthUserResponse;
 import com.example.Billing.infrastructure.mapper.InvoiceMapper;
 import com.example.Billing.infrastructure.mapper.PaymentMapper;
 import com.example.Billing.infrastructure.persistence.document.InvoiceDocument;
@@ -19,14 +16,13 @@ import com.example.Billing.shared.enums.InvoiceStatus;
 import com.example.Billing.shared.exception.BillingProcessingException;
 import com.example.Billing.shared.exception.ForbiddenOperationException;
 import com.example.Billing.shared.exception.ResourceNotFoundException;
+import com.example.Billing.shared.util.BillingCalculator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -46,13 +42,10 @@ public class InvoiceLifecycleServiceImpl implements IInvoiceLifecycleService {
     private final IPDFGenerationService pdfGenerationService;
     private final ICostEstimationService costEstimationService;
     private final IStripeIntegrationService stripeIntegrationService;
-    private final AuthServiceClient authServiceClient;
-    private final EmailServiceClient emailServiceClient;
+    private final IInvoiceNotificationService invoiceNotificationService;
     private final InvoiceMapper invoiceMapper;
     private final PaymentMapper paymentMapper;
-
-    @Value("${billing.fallback.email}")
-    private String billingFallbackEmail;
+    private final BillingCalculator calculator;
 
     @Value("${billing.invoice.due-days}")
     private long invoiceDueDays;
@@ -69,7 +62,7 @@ public class InvoiceLifecycleServiceImpl implements IInvoiceLifecycleService {
             throw new ForbiddenOperationException("Unauthorized access to invoice");
         }
 
-        return invoiceMapper.toDTO(invoice);
+        return invoiceMapper.toDTO(invoice, calculator);
     }
 
     @Override
@@ -106,45 +99,44 @@ public class InvoiceLifecycleServiceImpl implements IInvoiceLifecycleService {
 
     @Override
     public Page<InvoiceDTO> getInvoiceHistory(String userId, Pageable pageable) {
+        Pageable bounded = com.example.Billing.shared.util.PaginationUtils.clamp(
+                pageable, 15, com.example.Billing.shared.util.PaginationUtils.MAX_PAGE_SIZE,
+                org.springframework.data.domain.Sort.by(
+                        org.springframework.data.domain.Sort.Direction.DESC, "issuedDate"));
         log.info("📄 Fetching paginated invoices for user {} - page: {} size: {}",
-                userId, pageable.getPageNumber(), pageable.getPageSize());
+                userId, bounded.getPageNumber(), bounded.getPageSize());
 
-        return invoiceRepository.findByUserIdOrderByIssuedDateDesc(userId, pageable)
-            .map(invoiceMapper::toDTO);
+        return invoiceRepository.findByUserIdOrderByIssuedDateDesc(userId, bounded)
+            .map(doc -> invoiceMapper.toDTO(doc, calculator));
     }
 
     @Override
-    public Page<PaymentDTO> getPaymentHistory(String userId, int page, int size) {
-        int validPage = Math.max(0, page);
-        int validSize = Math.min(100, Math.max(1, size));
-        log.info("💳 Fetching payment history for user {} - page: {} size: {}", userId, validPage, validSize);
+    public Page<PaymentDTO> getPaymentHistory(String userId, Pageable pageable) {
+        Pageable bounded = com.example.Billing.shared.util.PaginationUtils.clamp(
+                pageable, 10, 100, org.springframework.data.domain.Sort.by(
+                        org.springframework.data.domain.Sort.Direction.DESC, "transactionDate"));
+        log.info("💳 Fetching payment history for user {} - page: {} size: {}",
+                userId, bounded.getPageNumber(), bounded.getPageSize());
 
-        return paymentRepository.findByUserIdOrderByTransactionDateDesc(userId, PageRequest.of(validPage, validSize))
+        return paymentRepository.findByUserIdOrderByTransactionDateDesc(userId, bounded)
             .map(paymentMapper::toDTO);
     }
 
     @Override
-    @Transactional
     public InvoiceDTO createInvoice(String userId, String invoiceId, Instant startDate, Instant endDate) {
-        log.info("💰 Creating invoice {} for user {} from {} to {}", invoiceId, userId, startDate, endDate);
+        log.info("Creating invoice {} for user {} from {} to {}", invoiceId, userId, startDate, endDate);
 
-        // Check if invoice already exists
         invoiceRepository.findByUserIdAndBillingPeriod_StartDateAndBillingPeriod_EndDate(
             userId, startDate, endDate
         ).ifPresent(existing -> {
             throw new BillingProcessingException("Invoice already exists for this period");
         });
 
-        // Calculate charges from StorageUsageLedger
         ICostEstimationService.BillingCostDetails costs =
             costEstimationService.calculateCostForPeriod(userId, startDate, endDate);
 
-        // Get user settings (for tax rate, etc.) via StripeIntegrationService
-        UserBillingSettingsDTO settings = stripeIntegrationService.getUserSettings(userId);
-
-        // Fetch user email from Auth Service
-        String userEmail = getUserEmailFromAuthService(userId);
-        log.info("📧 [Invoice Creation] User email fetched: {}", userEmail);
+        stripeIntegrationService.getUserSettings(userId);
+        String userEmail = invoiceNotificationService.resolveUserEmail(userId, null);
 
         // Build invoice
         InvoiceDocument invoice = InvoiceDocument.builder()
@@ -163,11 +155,12 @@ public class InvoiceLifecycleServiceImpl implements IInvoiceLifecycleService {
                 .totalGBDays(costs.totalGBDays())
                 .build())
             .charges(InvoiceDocument.Charges.builder()
-                .storageRate(BigDecimal.valueOf(0.01))
+                .storageRate(calculator.getStorageRatePerGbDay())
                 .subtotal(costs.totalCost())
                 .taxRate(BigDecimal.ZERO)
                 .tax(BigDecimal.ZERO)
                 .totalAmount(costs.totalCost())
+                .currency(calculator.getCurrency())
                 .build())
             .status(InvoiceStatus.PENDING)
             .issuedDate(Instant.now())
@@ -179,7 +172,8 @@ public class InvoiceLifecycleServiceImpl implements IInvoiceLifecycleService {
 
         // Save invoice to database first
         InvoiceDocument savedInvoice = invoiceRepository.save(invoice);
-        log.info("✅ Invoice created: {} (total: ${}) (email: {})", invoiceId, costs.totalCost(), userEmail);
+        log.info("✅ Invoice created: {} (total: {}{}) (email: {})",
+                invoiceId, calculator.getCurrencySymbol(), costs.totalCost(), userEmail);
 
         // Generate PDF immediately when invoice is created
         try {
@@ -192,13 +186,12 @@ public class InvoiceLifecycleServiceImpl implements IInvoiceLifecycleService {
             log.error("❌ PDF generation failed during invoice creation: {}", e.getMessage());
         }
 
-        return invoiceMapper.toDTO(savedInvoice);
+        return invoiceMapper.toDTO(savedInvoice, calculator);
     }
 
     @Override
-    @Transactional
     public InvoiceDTO markInvoiceAsPaid(String userId, String invoiceId) {
-        log.info("💳 Marking invoice {} as PAID for user {}", invoiceId, userId);
+        log.info("Marking invoice {} as PAID for user {}", invoiceId, userId);
 
         InvoiceDocument invoice = invoiceRepository.findByInvoiceId(invoiceId)
             .orElseThrow(() -> new ResourceNotFoundException("Invoice not found"));
@@ -215,13 +208,12 @@ public class InvoiceLifecycleServiceImpl implements IInvoiceLifecycleService {
         InvoiceDocument saved = invoiceRepository.save(invoice);
         log.info("✅ Invoice marked as PAID: {}", invoiceId);
 
-        return invoiceMapper.toDTO(saved);
+        return invoiceMapper.toDTO(saved, calculator);
     }
 
     @Override
-    @Transactional
     public void processPaidInvoiceReceiptAndNotification(String userId, String invoiceId) {
-        log.info("💳 [Lifecycle] Processing paid invoice receipt and notification for invoice: {} | user: {}", invoiceId, userId);
+        log.info("Processing paid invoice receipt and notification for invoice: {} | user: {}", invoiceId, userId);
         InvoiceDocument invoice = invoiceRepository.findByInvoiceId(invoiceId)
                 .orElseThrow(() -> new ResourceNotFoundException("Invoice not found: " + invoiceId));
 
@@ -229,11 +221,8 @@ public class InvoiceLifecycleServiceImpl implements IInvoiceLifecycleService {
             throw new ForbiddenOperationException("Unauthorized access to invoice: " + invoiceId);
         }
 
-        String targetEmail = invoice.getUserEmail();
-        if (targetEmail == null || targetEmail.isBlank()) {
-            targetEmail = getUserEmailFromAuthService(userId);
-            invoice.setUserEmail(targetEmail);
-        }
+        String targetEmail = invoiceNotificationService.resolveUserEmail(userId, invoice.getUserEmail());
+        invoice.setUserEmail(targetEmail);
 
         if (invoice.getStatus() != InvoiceStatus.PAID) {
             invoice.setStatus(InvoiceStatus.PAID);
@@ -241,51 +230,16 @@ public class InvoiceLifecycleServiceImpl implements IInvoiceLifecycleService {
             invoice.setUpdatedAt(Instant.now());
         }
 
+        byte[] paidPdfContent = null;
         try {
-            byte[] paidPdfContent = pdfGenerationService.generateInvoicePDF(invoiceId);
+            paidPdfContent = pdfGenerationService.generateInvoicePDF(invoiceId);
             invoice.setPdfContent(paidPdfContent);
             invoice.setPdfGeneratedAt(Instant.now());
         } catch (Exception pdfException) {
-            log.warn("⚠️ Failed to regenerate PDF with PAID status: {}", pdfException.getMessage());
+            log.warn("Failed to regenerate PDF with PAID status for invoice {}: {}", invoiceId, pdfException.getMessage());
         }
 
         invoiceRepository.save(invoice);
-
-        byte[] emailAttachment = invoice.getPdfContent() != null ? invoice.getPdfContent() : new byte[0];
-        BigDecimal amount = (invoice.getCharges() != null && invoice.getCharges().getTotalAmount() != null)
-                ? invoice.getCharges().getTotalAmount()
-                : BigDecimal.ZERO;
-
-        try {
-            emailServiceClient.sendInvoicePaidEmail(
-                    EmailServiceClient.EmailSendRequest.builder()
-                            .invoiceId(invoiceId)
-                            .userId(userId)
-                            .userEmail(targetEmail)
-                            .amount(amount)
-                            .pdfContent(emailAttachment)
-                            .emailType("INVOICE_PAID")
-                            .build()
-            );
-            log.info("✅ Payment confirmation email dispatched for invoice: {}", invoiceId);
-        } catch (Exception emailEx) {
-            log.error("❌ Failed to dispatch payment confirmation email: {}", emailEx.getMessage(), emailEx);
-        }
-    }
-
-    private String getUserEmailFromAuthService(String userId) {
-        try {
-            log.debug("📧 Fetching user email from Auth Service for user: {}", userId);
-            AuthUserResponse response = authServiceClient.getUserById(userId);
-            if (response != null && response.data() != null) {
-                String email = response.data().email();
-                if (email != null && !email.isEmpty()) {
-                    return email;
-                }
-            }
-        } catch (Exception e) {
-            log.warn("⚠️ Failed to fetch user email: {}", e.getMessage());
-        }
-        return billingFallbackEmail;
+        invoiceNotificationService.sendPaidInvoiceReceiptEmail(invoice, paidPdfContent);
     }
 }

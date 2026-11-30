@@ -1,100 +1,89 @@
-<div class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-  <div class="bg-slate-900 border border-slate-700/50 rounded-xl max-w-md w-full max-h-[90vh] overflow-y-auto">
-    <!-- Header -->
-    <div class="flex justify-between items-center p-6 border-b border-slate-700/50">
-      <h2 class="text-xl font-bold">💳 Complete Payment</h2>
-      <button
-        (click)="closeModal.emit()"
-        class="text-slate-400 hover:text-slate-200 text-2xl font-light transition"
-        aria-label="Close">
-        ✕
-      </button>
+<dialog
+  #paymentDialogEl
+  closedby="closerequest"
+  (cancel)="onDialogCancel($event)"
+  (close)="onDialogClosed()"
+  aria-labelledby="stripe-payment-modal-title"
+  class="m-auto w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-white text-zinc-900 border border-zinc-200 shadow-2xl p-0 backdrop:bg-zinc-950/60 backdrop:backdrop-blur-xs">
+  <div class="flex justify-between items-center px-6 py-4 border-b border-zinc-200">
+    <h2 id="stripe-payment-modal-title" class="text-base font-bold text-zinc-900">Complete Payment</h2>
+    <button
+      type="button"
+      (click)="requestClose()"
+      [disabled]="processingSignal() || showSuccessMessageSignal()"
+      aria-label="Close payment dialog"
+      class="p-1 rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 disabled:opacity-40 transition cursor-pointer">
+      <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+      </svg>
+    </button>
+  </div>
+
+  <div class="p-6 space-y-5">
+    <div class="p-4 bg-zinc-50 rounded-xl border border-zinc-200">
+      <div class="text-xs font-medium text-zinc-500">Amount Due</div>
+      <div class="text-2xl font-bold text-zinc-900 mt-1 tabular-nums">
+        {{ formattedAmount() || '—' }}
+      </div>
+      @if (paymentIntent()?.currency; as curr) {
+        <div class="text-[11px] font-medium text-zinc-400 mt-0.5 uppercase">{{ curr }}</div>
+      }
     </div>
 
-    <!-- Content -->
-    <div class="p-6">
-      <!-- Amount Display -->
-      <div class="mb-6 p-4 bg-slate-800/30 rounded-lg border border-slate-700/30">
-        <div class="text-slate-400 text-sm mb-2">Amount Due</div>
-        <div class="text-3xl font-bold text-blue-400">
-          {{ paymentIntent()?.amount | currency }}
-        </div>
-        <div class="text-sm text-slate-500 mt-2">
-          {{ paymentIntent()?.currency | uppercase }}
-        </div>
+    @if (!stripeReadySignal() && !paymentErrorSignal()) {
+      <div class="text-center py-6 space-y-2">
+        <div class="inline-block w-5 h-5 border-2 border-zinc-300 border-t-zinc-900 rounded-full animate-spin"></div>
+        <div class="text-xs text-zinc-500">Setting up secure payment form...</div>
       </div>
+    }
 
-      <!-- Payment Form Loading -->
-      @if (!stripeReady) {
-        <div class="text-center py-8">
-          <div class="inline-block animate-spin mr-2">⚙️</div>
-          <div class="text-slate-400">Setting up payment form...</div>
-        </div>
-      }
+    <div #addressContainer [class.hidden]="!stripeReadySignal()"></div>
+    <div #stripeContainer [class.hidden]="!stripeReadySignal()"></div>
 
-      <!-- Address Element Container - Collect billing details -->
-      <div #addressContainer class="mb-6" [style.display]="stripeReady ? 'block' : 'none'"></div>
-
-      <!-- Stripe Payment Element Container - Always rendered, hidden by !stripeReady display -->
-      <div #stripeContainer class="mb-6" [style.display]="stripeReady ? 'block' : 'none'"></div>
-
-      <!-- Error Display -->
-      @if (paymentError) {
-        <div
-          class="mb-4 p-4 bg-red-500/10 border border-red-500/30 rounded-lg text-red-400 text-sm">
-          ❌ {{ paymentError }}
-        </div>
-      }
-
-      <!-- Success Message -->
-      @if (showSuccessMessage) {
-        <div
-          class="mb-4 p-4 bg-green-500/10 border border-green-500/30 rounded-lg text-green-400 text-sm">
-          ✅ Payment processing... Redirecting...
-        </div>
-      }
-
-      <!-- Info Text -->
-      <div class="text-xs text-slate-500 text-center mb-6">
-        Secure payment powered by Stripe.
-        <br />
-        <span class="text-slate-400">Please fill in your billing details below</span>
+    @if (paymentErrorSignal()) {
+      <div role="alert" class="p-3.5 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs">
+        {{ paymentErrorSignal() }}
       </div>
+    }
 
-      <!-- Waiting Message (Real-time Updates) -->
-      @if (processing && showProcessingMessage) {
-        <div
-          class="mb-4 p-4 bg-blue-500/10 border border-blue-500/30 rounded-lg text-blue-400 text-sm">
-          ⏳ <strong>Payment Processing...</strong>
-          <div class="text-xs text-blue-300 mt-2">Waiting for confirmation (timeout in {{timeoutCountdown}}s)</div>
-        </div>
-      }
+    @if (showSuccessMessageSignal()) {
+      <div role="status" class="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-700 text-xs font-medium">
+        Payment submitted successfully. Confirming with Stripe...
+      </div>
+    }
 
-      <!-- Submit Button -->
+    @if (processingSignal() && showProcessingMessageSignal()) {
+      <div role="status" class="p-3.5 bg-zinc-100 border border-zinc-200 rounded-xl text-zinc-700 text-xs">
+        <strong>Payment Processing...</strong> Waiting for confirmation.
+      </div>
+    }
+
+    <p class="text-[11px] text-zinc-400 text-center">
+      Secure payment powered by Stripe. Please fill in your billing details above.
+    </p>
+
+    <div class="space-y-2 pt-1">
       <button
+        type="button"
         (click)="confirmPayment()"
-        [disabled]="processing || !stripeReady || showSuccessMessage"
-            class="w-full bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700
-                   disabled:from-slate-600 disabled:to-slate-600 text-white py-3 rounded-lg font-semibold
-                   transition-all duration-200 flex items-center justify-center gap-2">
-        @if (!processing) {
-          <span>💳 Pay {{ paymentIntent()?.amount | currency }}</span>
-        }
-        @if (processing) {
-          <span>
-            <span class="inline-block animate-spin">⏳</span> Processing...
-          </span>
+        [disabled]="processingSignal() || !stripeReadySignal() || showSuccessMessageSignal()"
+        class="w-full py-2.5 px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:bg-zinc-300 disabled:text-zinc-500 text-white text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-2">
+        @if (!processingSignal()) {
+          <span>Pay {{ formattedAmount() }}</span>
+        } @else {
+          <span class="inline-block w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin"></span>
+          <span>Processing...</span>
         }
       </button>
 
-      <!-- Cancel Button -->
       <button
-        (click)="closeModal.emit()"
-        [disabled]="processing || showSuccessMessage"
-            class="w-full mt-3 bg-slate-700 hover:bg-slate-600 disabled:bg-slate-800 text-slate-100 py-2 rounded-lg
-                   font-semibold transition-all duration-200">
+        type="button"
+        (click)="requestClose()"
+        [disabled]="processingSignal() || showSuccessMessageSignal()"
+        autofocus
+        class="w-full py-2 px-4 rounded-xl border border-zinc-200 bg-white hover:bg-zinc-50 disabled:opacity-50 text-zinc-700 text-xs font-semibold transition cursor-pointer">
         Cancel
       </button>
     </div>
   </div>
-</div>
+</dialog>

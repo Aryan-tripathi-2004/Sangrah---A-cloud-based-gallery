@@ -123,8 +123,10 @@ public class EventController {
 
     @GetMapping("/{eventId}/collaborators")
     @Operation(summary = "Get event collaborators")
-    public ResponseEntity<CollaboratorsResponse> getCollaborators(@PathVariable String eventId) {
-        return ResponseEntity.ok(collaboratorService.getCollaborators(eventId));
+    public ResponseEntity<CollaboratorsResponse> getCollaborators(
+            @PathVariable String eventId,
+            @RequestHeader(value = "X-User-Id", required = false) String userId) {
+        return ResponseEntity.ok(collaboratorService.getCollaborators(eventId, userId));
     }
 
     @DeleteMapping("/{eventId}/collaborators/{userId}")

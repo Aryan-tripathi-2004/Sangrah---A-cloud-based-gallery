@@ -1,0 +1,106 @@
+<div class="bg-white p-6 rounded-2xl border border-zinc-200 shadow-2xs space-y-6">
+  <div>
+    <h2 class="text-sm font-bold text-zinc-900">Cost Controls</h2>
+    <p class="text-xs text-zinc-500 mt-0.5">Set usage limits and cost guardrails to manage your spending</p>
+  </div>
+
+  @let formModel = form();
+  <div class="space-y-6 text-xs">
+    <div class="p-4 border border-zinc-200 rounded-xl space-y-3">
+      <div class="flex items-center justify-between">
+        <div>
+          <span class="font-bold text-zinc-900 block">Monthly Spend Limit</span>
+          <span class="text-zinc-500 text-[11px]">Set a maximum estimated spend for the current billing cycle.</span>
+        </div>
+        <input type="checkbox" aria-label="Enable monthly spend limit" [(ngModel)]="formModel.monthlySpendLimitEnabled" class="w-4 h-4 rounded text-zinc-900 cursor-pointer" />
+      </div>
+      @if (formModel.monthlySpendLimitEnabled) {
+        <div class="flex items-center gap-2 pt-2">
+          <span class="text-sm font-bold text-zinc-900">{{ currencySymbol() }}</span>
+          <input type="number" aria-label="Monthly spend limit amount" [(ngModel)]="formModel.monthlySpendLimit" class="w-32 px-3 py-1.5 border border-zinc-200 rounded-lg text-xs font-semibold" />
+          <span class="text-zinc-400 text-[11px]">You'll be alerted when spend reaches 80% and 100%.</span>
+        </div>
+      }
+    </div>
+
+    <div class="p-4 border border-zinc-200 rounded-xl space-y-3">
+      <div class="flex items-center justify-between">
+        <div>
+          <span class="font-bold text-zinc-900 block">Storage Limit</span>
+          <span class="text-zinc-500 text-[11px]">Set a maximum active storage limit for your account.</span>
+        </div>
+        <input type="checkbox" aria-label="Enable storage limit" [(ngModel)]="formModel.storageLimitEnabled" class="w-4 h-4 rounded text-zinc-900 cursor-pointer" />
+      </div>
+      @if (formModel.storageLimitEnabled) {
+        <div class="flex items-center gap-3 pt-2">
+          <select aria-label="Storage limit tier" [(ngModel)]="formModel.storageLimitBytes" class="px-3 py-1.5 border border-zinc-200 rounded-lg text-xs font-medium bg-white">
+            <option [value]="53687091200">50 GB</option>
+            <option [value]="107374182400">100 GB</option>
+            <option [value]="268435456000">250 GB</option>
+            <option [value]="536870912000">500 GB</option>
+          </select>
+          <select aria-label="Action when storage limit reached" [(ngModel)]="formModel.actionOnLimit" class="px-3 py-1.5 border border-zinc-200 rounded-lg text-xs font-medium bg-white">
+            <option value="SEND_ALERT">Send Alert (Recommended)</option>
+            <option value="BLOCK_UPLOADS">Block New Uploads</option>
+          </select>
+        </div>
+      }
+    </div>
+
+    <div class="p-4 border border-amber-200 bg-amber-50/30 rounded-xl space-y-3">
+      <div class="flex items-center justify-between">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="font-bold text-zinc-900">Auto-Deletion (Optional)</span>
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">Guardrail</span>
+          </div>
+          <span class="text-zinc-500 text-[11px] block mt-0.5">Automatically move older items to Deleted Media to control active storage costs.</span>
+        </div>
+        <input type="checkbox" aria-label="Enable auto-deletion guardrail" [(ngModel)]="formModel.autoDeletionEnabled" class="w-4 h-4 rounded text-zinc-900 cursor-pointer" />
+      </div>
+
+      @if (formModel.autoDeletionEnabled) {
+        <div class="pt-3 border-t border-amber-200/60 space-y-3">
+          <div>
+            <span class="font-bold text-zinc-900 block mb-2">Exclude from Auto-Deletion</span>
+            <div class="space-y-1.5">
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" [(ngModel)]="formModel.excludeEventCovers" class="w-4 h-4 rounded text-zinc-900" />
+                <span class="font-medium text-zinc-800">Event Covers (Protected)</span>
+              </label>
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" [(ngModel)]="formModel.excludeProfilePictures" class="w-4 h-4 rounded text-zinc-900" />
+                <span class="font-medium text-zinc-800">Profile Pictures (Protected)</span>
+              </label>
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" [(ngModel)]="formModel.excludePinnedItems" class="w-4 h-4 rounded text-zinc-900" />
+                <span>Pinned Items</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="pt-2">
+            <label for="auto-del-days" class="block font-bold text-zinc-900 mb-1">Delete items older than</label>
+            <select id="auto-del-days" [(ngModel)]="formModel.autoDeleteOlderThanDays" class="px-3 py-1.5 border border-zinc-200 rounded-lg text-xs font-medium bg-white">
+              <option [value]="30">30 days</option>
+              <option [value]="60">60 days</option>
+              <option [value]="90">90 days</option>
+              <option [value]="180">180 days</option>
+              <option [value]="365">1 year</option>
+            </select>
+          </div>
+        </div>
+      }
+    </div>
+  </div>
+
+  <div class="pt-4 border-t border-zinc-100 flex items-center justify-between">
+    <button type="button" (click)="saveRequested.emit()" [disabled]="isSaving()"
+      class="px-5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs transition cursor-pointer">
+      {{ isSaving() ? 'Saving...' : 'Save Cost Controls' }}
+    </button>
+    @if (saveSuccess()) {
+      <span class="text-xs text-emerald-600 font-semibold">Cost controls saved successfully!</span>
+    }
+  </div>
+</div>

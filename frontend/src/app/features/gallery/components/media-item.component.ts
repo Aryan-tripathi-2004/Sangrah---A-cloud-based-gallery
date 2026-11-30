@@ -18,6 +18,7 @@ export class MediaItemComponent {
   readonly delete = output<string>();
 
   readonly imageLoaded = signal<boolean>(false);
+  readonly hasError = signal<boolean>(false);
   readonly fileUrl = computed(() => this.api.getGalleryMediaFile(this.mediaInput().id));
   readonly isImage = computed(() => this.mediaInput().type === 'IMAGE');
   readonly isVideo = computed(() => this.mediaInput().type === 'VIDEO');
@@ -38,10 +39,12 @@ export class MediaItemComponent {
   }
 
   onImageError(): void {
+    this.hasError.set(true);
     this.imageLoaded.set(false);
   }
 
   onImageLoad(): void {
+    this.hasError.set(false);
     this.imageLoaded.set(true);
   }
 

@@ -7,7 +7,8 @@ public record AuthUserDataResponse(
         String id,
         String userId,
         String email,
-        String displayName
+        String displayName,
+        String avatarUrl
 ) {
     public String resolvedUserId() {
         if (id != null && !id.isBlank()) {

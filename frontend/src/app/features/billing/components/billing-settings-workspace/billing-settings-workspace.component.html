@@ -1,0 +1,67 @@
+<div class="space-y-6">
+  <div class="flex items-center gap-1.5 border-b border-zinc-200 pb-3 overflow-x-auto">
+    @for (tab of tabs; track tab.id) {
+      <button
+        type="button"
+        (click)="activeTab.set(tab.id)"
+        class="px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition cursor-pointer"
+        [class.bg-zinc-900]="activeTab() === tab.id"
+        [class.text-white]="activeTab() === tab.id"
+        [class.text-zinc-600]="activeTab() !== tab.id"
+        [class.hover:bg-zinc-100]="activeTab() !== tab.id">
+        {{ tab.label }}
+      </button>
+    }
+  </div>
+
+  @if (isLoading()) {
+    <div class="h-64 bg-zinc-100 rounded-2xl animate-pulse"></div>
+  } @else {
+    @switch (activeTab()) {
+      @case ('PLAN') {
+        <app-settings-plan-usage
+          [settings]="settings()"
+          [usage]="storageUsage()"
+          (configureAlerts)="activeTab.set('COST_CONTROLS')" />
+      }
+      @case ('PAYMENT') {
+        <app-settings-payment-methods
+          [paymentMethods]="settings()?.paymentMethods || []"
+          (addRequested)="addPayment($event)"
+          (deleteRequested)="deletePayment($event)"
+          (setDefaultRequested)="setDefaultPayment($event)" />
+      }
+      @case ('ALERTS') {
+        <app-settings-billing-alerts
+          [form]="form"
+          [currency]="currency()"
+          [isSaving]="isSaving()"
+          [saveSuccess]="saveSuccess()"
+          (saveRequested)="saveSettings()" />
+      }
+      @case ('INVOICES') {
+        <app-settings-invoice-preferences
+          [form]="form"
+          [isSaving]="isSaving()"
+          [saveSuccess]="saveSuccess()"
+          (saveRequested)="saveSettings()" />
+      }
+      @case ('COST_CONTROLS') {
+        <app-settings-cost-controls
+          [form]="form"
+          [currency]="currency()"
+          [isSaving]="isSaving()"
+          [saveSuccess]="saveSuccess()"
+          (saveRequested)="saveSettings()" />
+      }
+    }
+  }
+  <app-confirm-dialog
+    [open]="pendingDeletePaymentId() !== null"
+    title="Remove Payment Method"
+    message="Are you sure you want to remove this saved payment method?"
+    confirmLabel="Remove"
+    [destructive]="true"
+    (confirmed)="confirmDeletePayment()"
+    (cancelled)="cancelDeletePayment()" />
+</div>

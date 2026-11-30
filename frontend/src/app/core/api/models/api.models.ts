@@ -60,6 +60,7 @@ export interface EventCollaborator {
   addedByUserId?: string;
   email?: string;
   displayName?: string;
+  avatarUrl?: string;
 }
 
 export type EventAccessStatus = 'owner' | 'collaborator' | 'approved' | 'pending' | 'rejected' | 'revoked' | 'expired' | 'none' | 'loading' | string;
@@ -126,6 +127,7 @@ export interface AccessRequestResponse {
   requesterUserId?: string;
   userId?: string;
   displayName?: string;
+  avatarUrl?: string;
   eventId?: string;
   status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'REVOKED';
   message?: string;
@@ -275,6 +277,8 @@ export interface CostEstimateDTO {
   };
   costPerDay: number;
   ratePerGBDay: number;
+  currency?: string;
+  currencySymbol?: string;
 }
 
 export interface InvoiceDTO {
@@ -298,11 +302,14 @@ export interface InvoiceDTO {
     taxRate: number;
     tax: number;
     totalAmount: number;
+    currency?: string;
   };
   status: 'PENDING' | 'PAID' | 'OVERDUE';
   issuedDate: string;
   dueDate: string;
   paidDate: string | null;
+  currency?: string;
+  currencySymbol?: string;
 }
 
 export interface PaymentDTO {
@@ -310,7 +317,9 @@ export interface PaymentDTO {
   invoiceId: string;
   amount: number;
   status: 'SUCCESS' | 'FAILED' | 'PENDING';
-  transactionDate: string;
+  transactionDate?: string;
+  createdAt?: string;
+  paymentMethod?: string;
   stripeChargeId?: string;
   failureReason?: string;
 }
@@ -329,9 +338,17 @@ export interface PaymentStatusResponse {
 
 export interface PagedResponse<T> {
   content: T[];
-  totalElements: number;
-  totalPages: number;
-  number: number;
-  size: number;
-  isEmpty: boolean;
+  page?: {
+    size: number;
+    number: number;
+    totalElements: number;
+    totalPages: number;
+  };
+  totalElements?: number;
+  totalPages?: number;
+  number?: number;
+  size?: number;
+  isEmpty?: boolean;
+  last?: boolean;
+  hasNext?: boolean;
 }

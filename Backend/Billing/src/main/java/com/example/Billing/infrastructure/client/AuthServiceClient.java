@@ -10,4 +10,7 @@ public interface AuthServiceClient {
 
     @GetMapping("/internal/api/v1/users")
     AuthUserResponse getUserById(@RequestParam("id") String userId);
+
+    @GetMapping("/internal/api/v1/users")
+    AuthUserResponse getUserByEmail(@RequestParam("email") String email);
 }

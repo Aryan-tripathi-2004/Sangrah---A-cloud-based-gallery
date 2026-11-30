@@ -54,8 +54,8 @@ public interface EventMapper {
     @Mapping(target = "id", source = "document.id")
     @Mapping(target = "eventDate", source = "document.eventDate")
     @Mapping(target = "createdAt", source = "document.createdAt")
-    @Mapping(target = "moderationEnabled", expression = "java(isOwner ? document.isModerationEnabled() : null)")
-    @Mapping(target = "collaborators", expression = "java(isOwner ? toCollaboratorResponses(document.getCollaborators()) : null)")
+    @Mapping(target = "moderationEnabled", expression = "java(document != null && isOwner ? document.isModerationEnabled() : null)")
+    @Mapping(target = "collaborators", expression = "java(document != null && isOwner ? toCollaboratorResponses(document.getCollaborators()) : null)")
     @Mapping(target = "accessStatus", source = "accessStatus")
     @Mapping(target = "pendingRequestsCount", source = "pendingRequestsCount")
     EventSummaryResponse toSummaryWithAccess(
@@ -90,6 +90,7 @@ public interface EventMapper {
 
     EventSettingsResponse toSettingsResponse(EventDocument document);
 
+    @Mapping(target = "eventDate", ignore = true)
     @Mapping(target = "title", expression = "java(request.title() != null ? request.title().trim() : null)")
     @Mapping(target = "description", expression = "java(request.description() != null ? request.description().trim() : null)")
     @Mapping(target = "visibility", expression = "java(request.resolvedVisibility())")

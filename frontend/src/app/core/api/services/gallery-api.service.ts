@@ -3,24 +3,27 @@ import { Injectable, inject, PLATFORM_ID } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { Observable } from 'rxjs';
 import { MediaItem, StorageUsage, TimelineResponse, GalleryMediaListResponse, PaginatedResponse } from '../models/api.models';
+import { API_BASE_URL } from '../../config/api.tokens';
+import { AuthService } from '../../auth/auth.service';
 
 @Injectable({ providedIn: 'root' })
 export class GalleryApiService {
   private readonly http = inject(HttpClient);
-  private readonly baseUrl = 'http://localhost:8080/api/v1';
+  private readonly baseUrl = `${inject(API_BASE_URL)}/api/v1`;
   private readonly platformId = inject(PLATFORM_ID);
+  private readonly authService = inject(AuthService);
 
   private getTokenFromStorage(): string | null {
     if (!isPlatformBrowser(this.platformId)) {
       return null;
     }
-    return localStorage.getItem('token');
+    return this.authService.getToken();
   }
 
   uploadGalleryMedia(file: File): Observable<MediaItem> {
     const formData = new FormData();
     formData.append('file', file);
-    return this.http.post<MediaItem>(`${this.baseUrl}/gallery/media`, formData);
+    return this.http.post<MediaItem>(`${this.baseUrl}/gallery/upload`, formData);
   }
 
   listGalleryMedia(page = 0, size = 50): Observable<GalleryMediaListResponse> {
@@ -38,14 +41,14 @@ export class GalleryApiService {
 
   getGalleryMediaFile(mediaId: string): string {
     const token = this.getTokenFromStorage();
-    const url = `${this.baseUrl}/gallery/media/${mediaId}`;
-    return token ? `${url}?token=${encodeURIComponent(token)}` : url;
+    const url = `${this.baseUrl}/gallery/media/${mediaId}?raw=true`;
+    return token ? `${url}&token=${encodeURIComponent(token)}` : url;
   }
 
   getMediaFileUrl(mediaId: string): string {
     const token = this.getTokenFromStorage();
-    const url = `${this.baseUrl}/media/${mediaId}`;
-    return token ? `${url}?token=${encodeURIComponent(token)}` : url;
+    const url = `${this.baseUrl}/media/${mediaId}?raw=true`;
+    return token ? `${url}&token=${encodeURIComponent(token)}` : url;
   }
 
   getAvatarUrl(avatarUrlOrMediaId?: string | null): string | null {

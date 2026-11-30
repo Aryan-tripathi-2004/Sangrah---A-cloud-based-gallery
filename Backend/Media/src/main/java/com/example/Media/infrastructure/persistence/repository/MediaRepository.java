@@ -1,6 +1,7 @@
 package com.example.Media.infrastructure.persistence.repository;
 
 import com.example.Media.infrastructure.persistence.document.MediaDocument;
+import com.example.Media.shared.enums.ClassificationTag;
 import com.example.Media.shared.enums.MediaDomain;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -15,8 +16,18 @@ import java.util.Optional;
 @Repository
 public interface MediaRepository extends MongoRepository<MediaDocument, String> {
 
-    // Find by checksum (for deduplication)
-    Optional<MediaDocument> findByChecksumSha256AndDeletedAtIsNull(String checksumSha256);
+    // Find active duplicate within the same user, domain, and optional entity reference
+    Optional<MediaDocument> findFirstByUserIdAndDomainAndEntityRefIdAndChecksumSha256AndDeletedAtIsNull(
+            String userId, MediaDomain domain, String entityRefId, String checksumSha256);
+
+    Optional<MediaDocument> findFirstByUserIdAndDomainAndEntityRefIdIsNullAndChecksumSha256AndDeletedAtIsNull(
+            String userId, MediaDomain domain, String checksumSha256);
+
+    Optional<MediaDocument> findFirstByUserIdAndDomainAndEntityRefIdAndClassificationTagAndChecksumSha256AndDeletedAtIsNull(
+            String userId, MediaDomain domain, String entityRefId, ClassificationTag classificationTag, String checksumSha256);
+
+    Optional<MediaDocument> findFirstByUserIdAndDomainAndEntityRefIdIsNullAndClassificationTagAndChecksumSha256AndDeletedAtIsNull(
+            String userId, MediaDomain domain, ClassificationTag classificationTag, String checksumSha256);
 
     // Find all media for a user in a domain
     List<MediaDocument> findByUserIdAndDomainAndDeletedAtIsNull(String userId, MediaDomain domain);
@@ -52,6 +63,20 @@ public interface MediaRepository extends MongoRepository<MediaDocument, String> 
 
     // Count active media in a domain for a user
     long countByUserIdAndDomainAndDeletedAtIsNull(String userId, MediaDomain domain);
+
+    // Soft-deleted media with storageKey still present (nightly 11:55 PM physical purge targets)
+    List<MediaDocument> findByDeletedAtIsNotNullAndStorageKeyIsNotNull();
+
+    Page<MediaDocument> findByDeletedAtIsNotNullAndStorageKeyIsNotNull(Pageable pageable);
+
+    // Recycle bin items: soft-deleted, NOT yet permanently purged
+    Page<MediaDocument> findByUserIdAndDeletedAtIsNotNullAndPermanentlyDeletedAtIsNull(String userId, Pageable pageable);
+
+    List<MediaDocument> findByUserIdAndDeletedAtIsNotNullAndPermanentlyDeletedAtIsNull(String userId);
+
+    List<MediaDocument> findByUserIdAndDeletedAtBetweenAndPermanentlyDeletedAtIsNull(String userId, Instant start, Instant end);
+
+    Optional<MediaDocument> findByIdAndUserId(String id, String userId);
 
     /**
      * Compute total active storage consumption in bytes directly in MongoDB aggregation pipeline.

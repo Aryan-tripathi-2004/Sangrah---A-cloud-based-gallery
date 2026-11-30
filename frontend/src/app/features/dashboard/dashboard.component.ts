@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { DashboardFacadeService } from './dashboard-facade.service';
 import { LayoutComponent } from '../../shared/layout/layout.component';
+import { formatCurrency } from '../billing/utils/billing-format.utils';
 
 @Component({
   selector: 'app-dashboard',
@@ -13,6 +14,8 @@ import { LayoutComponent } from '../../shared/layout/layout.component';
 })
 export class DashboardComponent implements OnInit {
   private readonly facade = inject(DashboardFacadeService);
+
+  readonly formatCurrency = formatCurrency;
 
   readonly userDisplayName = this.facade.userDisplayName;
   readonly storageUsed = this.facade.storageUsed;

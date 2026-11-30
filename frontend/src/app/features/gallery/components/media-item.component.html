@@ -2,32 +2,41 @@
   class="group relative break-inside-avoid bg-slate-800/50 border border-slate-700/30 rounded-lg overflow-hidden cursor-pointer transition-all hover:shadow-lg hover:bg-slate-800 hover:-translate-y-1 mb-4"
   style="content-visibility: auto; contain-intrinsic-size: 200px 250px;"
   >
-  <!-- Image/Video Thumbnail -->
-  @if (isImage()) {
+  <!-- Image Thumbnail -->
+  @if (isImage() && !hasError()) {
     <img
       [src]="fileUrl()"
       [alt]="media.originalFileName"
       loading="lazy"
       decoding="async"
-      class="w-full h-auto cursor-pointer"
+      class="w-full h-auto cursor-pointer block"
       (click)="onPreview()"
       (load)="onImageLoad()"
       (error)="onImageError()"
       />
   }
-  @if (isVideo()) {
-    <video
-      [src]="fileUrl()"
-      preload="metadata"
-      class="w-full h-auto cursor-pointer"
-      (click)="onPreview()"
-      (loadedmetadata)="onImageLoad()"
-      (error)="onImageError()"
-    ></video>
+
+  <!-- Video Thumbnail -->
+  @if (isVideo() && !hasError()) {
+    <div class="relative w-full aspect-video bg-black/80 overflow-hidden flex items-center justify-center cursor-pointer" (click)="onPreview()">
+      <video
+        [src]="fileUrl() + '#t=0.1'"
+        preload="metadata"
+        muted
+        playsinline
+        class="w-full h-full object-cover"
+        (loadeddata)="onImageLoad()"
+        (loadedmetadata)="onImageLoad()"
+        (error)="onImageError()"
+      ></video>
+      <span class="absolute top-2 left-2 text-[10px] font-bold text-white bg-black/70 backdrop-blur-xs px-2 py-0.5 rounded shadow-xs pointer-events-none z-10">
+        ▶ Video
+      </span>
+    </div>
   }
 
-  <!-- Fallback Emoji if image fails to load -->
-  @if (!imageLoaded()) {
+  <!-- Fallback Emoji if media fails to load -->
+  @if (hasError()) {
     <div class="w-full py-24 flex items-center justify-center bg-gradient-to-br from-slate-700 to-slate-800">
       <span class="text-5xl">
         @if (isImage()) {
@@ -41,12 +50,12 @@
   }
 
   <!-- Size Badge -->
-  <div class="absolute top-2 right-2 bg-black/60 px-2 py-1 rounded text-xs font-medium text-slate-300">
+  <div class="absolute top-2 right-2 bg-black/60 px-2 py-1 rounded text-xs font-medium text-slate-300 pointer-events-none z-10">
     {{ formatSize(media.sizeBytes) }}
   </div>
 
   <!-- Date Badge -->
-  <div class="absolute bottom-2 left-2 text-xs text-slate-300 bg-black/60 px-2 py-1 rounded">
+  <div class="absolute bottom-2 left-2 text-xs text-slate-300 bg-black/60 px-2 py-1 rounded pointer-events-none z-10">
     {{ media.uploadedAt | date: 'MMM d' }}
   </div>
 </div>

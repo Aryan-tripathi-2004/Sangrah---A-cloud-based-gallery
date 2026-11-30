@@ -1,0 +1,64 @@
+<div class="bg-white p-6 rounded-2xl border border-zinc-200 shadow-2xs space-y-6">
+  @let s = settings();
+  @let u = usage();
+  @let pct = usagePercent();
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-5 bg-zinc-50 border border-zinc-200 rounded-xl">
+    <div class="flex items-center gap-3">
+      <div class="w-10 h-10 rounded-xl bg-zinc-900 text-white flex items-center justify-center font-bold" aria-hidden="true">☁</div>
+      <div>
+        <div class="flex items-center gap-2">
+          <h2 class="text-base font-bold text-zinc-900">{{ s?.planName || 'Pay-As-You-Go' }}</h2>
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+            {{ s?.planStatus || 'Active' }}
+          </span>
+        </div>
+        <p class="text-xs text-zinc-500 mt-0.5">
+          {{ formatRatePerGbDay(s?.storageRatePerGbDay, s?.currencySymbol || s?.currency) }} • No fixed monthly cost ({{ formatRatePerGbMonth(s?.storageRatePerGbDay, s?.currencySymbol || s?.currency) }})
+        </p>
+      </div>
+    </div>
+    <button
+      type="button"
+      (click)="configureAlerts.emit()"
+      class="px-3.5 py-1.5 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-800 text-xs font-semibold shadow-2xs transition cursor-pointer">
+      Configure Cost Alerts →
+    </button>
+  </div>
+
+  <div class="p-5 border border-zinc-200 rounded-xl space-y-2">
+    <div class="flex justify-between items-center text-xs">
+      <span class="font-bold text-zinc-900">Current Usage</span>
+      <span class="text-zinc-500">
+        @if (u && u.limitBytes > 0) {
+          Plan Limit: {{ formatBytes(u.limitBytes) }} ({{ pct }}%)
+        } @else {
+          Free Tier: {{ formatBytes(s?.freeTierBytes || 0) }}
+        }
+      </span>
+    </div>
+    <div class="text-xl font-bold text-zinc-900">{{ formatBytes(u?.usedBytes ?? 0) }} used</div>
+    <div class="w-full bg-zinc-100 rounded-full h-2.5 overflow-hidden">
+      <div class="bg-zinc-900 h-full rounded-full transition-all duration-300" [style.width.%]="pct"></div>
+    </div>
+  </div>
+
+  <div>
+    <h3 class="text-xs font-bold text-zinc-900 uppercase tracking-wider mb-3">Key Details</h3>
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div class="p-4 border border-zinc-200 rounded-xl">
+        <span class="text-xs text-zinc-500 block">Storage Rate</span>
+        <span class="text-sm font-bold text-zinc-900 mt-1 block">
+          {{ formatRatePerGbDay(s?.storageRatePerGbDay, s?.currencySymbol || s?.currency) }}
+        </span>
+      </div>
+      <div class="p-4 border border-zinc-200 rounded-xl">
+        <span class="text-xs text-zinc-500 block">Billable Units</span>
+        <span class="text-sm font-bold text-zinc-900 mt-1 block">GB-days (daily snapshot)</span>
+      </div>
+      <div class="p-4 border border-zinc-200 rounded-xl">
+        <span class="text-xs text-zinc-500 block">Min. Billing</span>
+        <span class="text-sm font-bold text-zinc-900 mt-1 block">{{ s?.minBillingDays || 1 }} day</span>
+      </div>
+    </div>
+  </div>
+</div>

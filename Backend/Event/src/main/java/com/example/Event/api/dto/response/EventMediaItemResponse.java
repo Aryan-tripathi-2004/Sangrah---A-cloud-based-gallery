@@ -10,9 +10,25 @@ public record EventMediaItemResponse(
         ApprovalStatus status,
         String uploaderId,
         String uploaderName,
+        String uploaderAvatarUrl,
         String uploadedAt,
         String fileName,
         String mimeType,
+        String mediaType,
         String reason
 ) {
+    public EventMediaItemResponse(
+            String id,
+            String mediaId,
+            ApprovalStatus status,
+            String uploaderId,
+            String uploaderName,
+            String uploadedAt,
+            String fileName,
+            String mimeType,
+            String reason
+    ) {
+        this(id, mediaId, status, uploaderId, uploaderName, null, uploadedAt, fileName, mimeType,
+                (mimeType != null && mimeType.startsWith("video/")) ? "VIDEO" : "IMAGE", reason);
+    }
 }

@@ -1,0 +1,19 @@
+<div class="space-y-6">
+  <app-activity-summary-strip
+    [selectedPill]="selectedPill()"
+    [summary]="summary()"
+    (pillChange)="setPill($event)" />
+
+  <app-activity-log-table
+    [logs]="logs()"
+    [searchQuery]="searchQuery()"
+    [totalElements]="totalElements()"
+    [isLoading]="isLoading()"
+    [isLoadingMore]="isLoadingMore()"
+    [hasMore]="hasMore()"
+    [errorMessage]="errorMessage()"
+    (searchChange)="onSearchInput($event)"
+    (searchSubmit)="onSearch()"
+    (retryRequested)="loadLogs(0, false)"
+    (loadMoreRequested)="loadMore()" />
+</div>

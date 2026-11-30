@@ -25,8 +25,10 @@ public class EventSettingsController {
 
     @GetMapping
     @Operation(summary = "Get event settings")
-    public ResponseEntity<EventSettingsResponse> get(@PathVariable String eventId) {
-        return ResponseEntity.ok(eventService.getSettings(eventId));
+    public ResponseEntity<EventSettingsResponse> get(
+            @PathVariable String eventId,
+            @CurrentUserId String userId) {
+        return ResponseEntity.ok(eventService.getSettings(eventId, userId));
     }
 
     @PatchMapping

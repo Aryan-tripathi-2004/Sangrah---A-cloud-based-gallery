@@ -1,0 +1,57 @@
+@let ev = eventItem();
+<div class="space-y-6">
+  <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+    <div class="p-4 bg-zinc-50 border border-zinc-200 rounded-xl">
+      <span class="text-zinc-500 text-xs block">Total Size</span>
+      <span class="text-xl font-bold text-zinc-900 mt-1 block">{{ formatBytes(ev.totalSize) }}</span>
+    </div>
+    <div class="p-4 bg-zinc-50 border border-zinc-200 rounded-xl">
+      <span class="text-zinc-500 text-xs block">Total Files</span>
+      <span class="text-xl font-bold text-zinc-900 mt-1 block">{{ (ev.eventImagesCount + ev.eventVideosCount + ev.coversCount) | number }}</span>
+    </div>
+    <div class="p-4 bg-zinc-50 border border-zinc-200 rounded-xl">
+      <span class="text-zinc-500 text-xs block">Covers</span>
+      <span class="text-xl font-bold text-purple-700 mt-1 block">{{ formatBytes(ev.coversSize) }}</span>
+      <span class="text-[10px] text-zinc-400 font-medium">{{ ev.coversCount }} files</span>
+    </div>
+    <div class="p-4 bg-zinc-50 border border-zinc-200 rounded-xl">
+      <span class="text-zinc-500 text-xs block">Media Cost</span>
+      <span class="text-xl font-bold text-zinc-900 mt-1 block">{{ formatCurrency(ev.totalBill) }}</span>
+    </div>
+  </div>
+
+  <div class="p-5 border border-zinc-200 rounded-2xl space-y-4">
+    <h4 class="text-xs font-bold text-zinc-900 uppercase tracking-wider">Contributor Role Split</h4>
+    <div class="space-y-3 text-xs">
+      <div>
+        <div class="flex justify-between font-semibold text-zinc-800 mb-1">
+          <span>Owner (You)</span>
+          <span>{{ ev.ownerSharePercent }}% • {{ formatCurrency(ev.ownerCost) }}</span>
+        </div>
+        <div class="w-full bg-zinc-100 rounded-full h-2 overflow-hidden">
+          <div class="bg-zinc-900 h-full rounded-full" [style.width.%]="ev.ownerSharePercent"></div>
+        </div>
+      </div>
+
+      <div>
+        <div class="flex justify-between font-semibold text-zinc-800 mb-1">
+          <span>Collaborators</span>
+          <span>{{ ev.collabSharePercent }}% • {{ formatCurrency(ev.collabCost) }}</span>
+        </div>
+        <div class="w-full bg-zinc-100 rounded-full h-2 overflow-hidden">
+          <div class="bg-blue-600 h-full rounded-full" [style.width.%]="ev.collabSharePercent"></div>
+        </div>
+      </div>
+
+      <div>
+        <div class="flex justify-between font-semibold text-zinc-800 mb-1">
+          <span>Guests</span>
+          <span>{{ ev.guestSharePercent }}% • {{ formatCurrency(ev.guestCost) }}</span>
+        </div>
+        <div class="w-full bg-zinc-100 rounded-full h-2 overflow-hidden">
+          <div class="bg-amber-500 h-full rounded-full" [style.width.%]="ev.guestSharePercent"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

@@ -2,21 +2,23 @@ package com.example.Billing.application.service.impl;
 
 import com.example.Billing.api.dto.response.CostEstimateDTO;
 import com.example.Billing.api.dto.response.StorageUsageLedgerDTO;
+import com.example.Billing.application.service.interfaces.IBillingCycleResolver;
 import com.example.Billing.application.service.interfaces.ICostEstimationService;
 import com.example.Billing.infrastructure.client.MediaServiceClient;
-import com.example.Billing.infrastructure.mapper.StorageUsageMapper;
-import com.example.Billing.infrastructure.persistence.repository.StorageUsageLedgerRepository;
+import com.example.Billing.shared.enums.MediaType;
+import com.example.Billing.shared.exception.UpstreamServiceException;
 import com.example.Billing.shared.util.BillingCalculator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Duration;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
+import java.time.YearMonth;
+import java.time.ZoneOffset;
+import java.util.Collections;
 import java.util.List;
 
 @Slf4j
@@ -24,118 +26,101 @@ import java.util.List;
 @RequiredArgsConstructor
 public class CostEstimationServiceImpl implements ICostEstimationService {
 
-    private final StorageUsageLedgerRepository ledgerRepository;
     private final MediaServiceClient mediaServiceClient;
     private final BillingCalculator calculator;
-    private final StorageUsageMapper storageUsageMapper;
+    private final IBillingCycleResolver billingCycleResolver;
 
     @Override
     public CostEstimateDTO estimateCurrentMonthCost(String userId) {
         log.info("Estimating current month cost for user: {}", userId);
 
-        Instant monthStart = calculator.getCurrentMonthStart();
-        Instant now = Instant.now();
+        IBillingCycleResolver.BillingPeriod period = billingCycleResolver.resolvePeriod(null, null);
+        Instant monthStart = period.startDate();
+        Instant now = period.effectiveEndDate();
 
-        List<StorageUsageLedgerDTO> currentMonthEntries = getLedgerEntriesForPeriod(userId, monthStart, now);
+        BillingCostDetails details = calculateCostForPeriod(userId, monthStart, now);
 
-        BigDecimal currentImageGBDays = BigDecimal.ZERO;
-        BigDecimal currentVideoGBDays = BigDecimal.ZERO;
-        int daysElapsed = Math.max(1, (int) ChronoUnit.DAYS.between(monthStart, now));
+        long daysElapsedCount = Math.max(1L, Duration.between(monthStart, now).toDays() + 1L);
+        int daysElapsed = (int) daysElapsedCount;
+        int daysInMonth = YearMonth.from(now.atZone(ZoneOffset.UTC)).lengthOfMonth();
 
-        for (StorageUsageLedgerDTO entry : currentMonthEntries) {
-            BigDecimal gbDays = calculator.calculateGBDays(
-                    entry.sizeBytes(),
-                    entry.startAt(),
-                    entry.endAt()
-            );
-            currentImageGBDays = currentImageGBDays.add(gbDays);
-        }
-
-        BigDecimal totalGBDays = currentImageGBDays.add(currentVideoGBDays);
-        BigDecimal imageCost = calculator.calculateCost(currentImageGBDays);
-        BigDecimal videoCost = calculator.calculateCost(currentVideoGBDays);
-        BigDecimal currentCost = imageCost.add(videoCost);
-        BigDecimal projectedTotal = calculator.projectMonthlyTotal(totalGBDays, daysElapsed);
-
-        CostEstimateDTO.CurrentMonthDataDTO monthData = CostEstimateDTO.CurrentMonthDataDTO.builder()
-                .startDate(monthStart)
-                .daysElapsed(daysElapsed)
-                .estimatedGBDays(totalGBDays)
-                .estimatedCost(currentCost)
-                .projectedMonthlyTotal(projectedTotal)
-                .build();
-
-        CostEstimateDTO.StorageBreakdownDTO breakdown = CostEstimateDTO.StorageBreakdownDTO.builder()
-                .images(CostEstimateDTO.StorageBreakdownDTO.StorageTypeDTO.builder()
-                        .gbDays(currentImageGBDays)
-                        .cost(imageCost)
-                        .build())
-                .videos(CostEstimateDTO.StorageBreakdownDTO.StorageTypeDTO.builder()
-                        .gbDays(currentVideoGBDays)
-                        .cost(videoCost)
-                        .build())
-                .build();
-
-        BigDecimal costPerDay = currentCost.divide(BigDecimal.valueOf(daysElapsed), 2, RoundingMode.HALF_UP);
+        BigDecimal costPerDay = details.totalCost()
+                .divide(BigDecimal.valueOf(daysElapsed), 4, RoundingMode.HALF_UP);
+        BigDecimal projectedMonthlyTotal = costPerDay
+                .multiply(BigDecimal.valueOf(daysInMonth))
+                .setScale(2, RoundingMode.HALF_UP);
 
         return CostEstimateDTO.builder()
-                .currentMonthData(monthData)
-                .storageBreakdown(breakdown)
+                .currentMonthData(CostEstimateDTO.CurrentMonthDataDTO.builder()
+                        .startDate(monthStart)
+                        .daysElapsed(daysElapsed)
+                        .estimatedGBDays(details.totalGBDays())
+                        .estimatedCost(details.totalCost())
+                        .projectedMonthlyTotal(projectedMonthlyTotal)
+                        .build())
+                .storageBreakdown(CostEstimateDTO.StorageBreakdownDTO.builder()
+                        .images(CostEstimateDTO.StorageBreakdownDTO.StorageTypeDTO.builder()
+                                .gbDays(details.imageGBDays())
+                                .cost(details.imageCost())
+                                .build())
+                        .videos(CostEstimateDTO.StorageBreakdownDTO.StorageTypeDTO.builder()
+                                .gbDays(details.videoGBDays())
+                                .cost(details.videoCost())
+                                .build())
+                        .build())
                 .costPerDay(costPerDay)
                 .ratePerGBDay(calculator.getStorageRatePerGbDay())
+                .currency(calculator.getCurrency())
+                .currencySymbol(calculator.getCurrencySymbol())
                 .build();
     }
 
     @Override
     public BillingCostDetails calculateCostForPeriod(String userId, Instant startDate, Instant endDate) {
-        List<StorageUsageLedgerDTO> entries = getLedgerEntriesForPeriod(userId, startDate, endDate);
+        IBillingCycleResolver.BillingPeriod period = billingCycleResolver.resolvePeriod(startDate, endDate);
+        Instant clampedStart = period.startDate();
+        Instant clampedEnd = period.effectiveEndDate();
 
-        BigDecimal totalImageGBDays = BigDecimal.ZERO;
-        int fileCount = 0;
+        List<StorageUsageLedgerDTO> entries;
+        try {
+            List<StorageUsageLedgerDTO> raw = mediaServiceClient.getAllUserStorageLedger(userId, clampedStart, clampedEnd);
+            entries = raw != null ? raw : Collections.emptyList();
+        } catch (Exception ex) {
+            log.error("Failed to fetch ledger entries for cost calculation (userId={}): {}", userId, ex.getMessage(), ex);
+            throw new UpstreamServiceException("MediaService unavailable during cost calculation", ex);
+        }
 
+        double imageGbDaysRaw = 0.0;
+        double videoGbDaysRaw = 0.0;
         for (StorageUsageLedgerDTO entry : entries) {
-            Instant fileStart = entry.startAt() == null || entry.startAt().isBefore(startDate) ? startDate : entry.startAt();
-            Instant fileEnd = entry.endAt() == null || entry.endAt().isAfter(endDate) ? endDate : entry.endAt();
-
-            if (fileStart.isBefore(fileEnd)) {
-                BigDecimal gbDays = calculator.calculateGBDays(entry.sizeBytes(), fileStart, fileEnd);
-                totalImageGBDays = totalImageGBDays.add(gbDays);
-                fileCount++;
+            double clamped = billingCycleResolver.calculateClampedGbDays(
+                    entry.sizeBytes(), entry.startAt(), entry.endAt(), clampedStart, clampedEnd);
+            if (clamped <= 0.0) {
+                continue;
+            }
+            if (entry.mediaType() == MediaType.VIDEO) {
+                videoGbDaysRaw += clamped;
+            } else {
+                imageGbDaysRaw += clamped;
             }
         }
 
-        BigDecimal imageCost = calculator.calculateCost(totalImageGBDays);
+        BigDecimal imageGBDays = BigDecimal.valueOf(imageGbDaysRaw).setScale(4, RoundingMode.HALF_UP);
+        BigDecimal videoGBDays = BigDecimal.valueOf(videoGbDaysRaw).setScale(4, RoundingMode.HALF_UP);
+        BigDecimal totalGBDays = imageGBDays.add(videoGBDays).setScale(4, RoundingMode.HALF_UP);
+
+        BigDecimal imageCost = calculator.calculateCost(imageGBDays);
+        BigDecimal videoCost = calculator.calculateCost(videoGBDays);
+        BigDecimal totalCost = imageCost.add(videoCost).setScale(2, RoundingMode.HALF_UP);
 
         return BillingCostDetails.builder()
-                .imageGBDays(totalImageGBDays)
+                .imageGBDays(imageGBDays)
                 .imageCost(imageCost)
-                .videoGBDays(BigDecimal.ZERO)
-                .videoCost(BigDecimal.ZERO)
-                .totalGBDays(totalImageGBDays)
-                .totalCost(imageCost)
-                .fileCount(fileCount)
+                .videoGBDays(videoGBDays)
+                .videoCost(videoCost)
+                .totalGBDays(totalGBDays)
+                .totalCost(totalCost)
+                .fileCount(entries.size())
                 .build();
-    }
-
-    private List<StorageUsageLedgerDTO> getLedgerEntriesForPeriod(String userId, Instant start, Instant end) {
-        try {
-            List<StorageUsageLedgerDTO> allEntries = new ArrayList<>();
-            int page = 0;
-            Page<StorageUsageLedgerDTO> remotePage;
-            do {
-                remotePage = mediaServiceClient.getUserStorageLedger(userId, start, end, page, 500);
-                if (remotePage != null && remotePage.hasContent()) {
-                    allEntries.addAll(remotePage.getContent());
-                }
-                page++;
-            } while (remotePage != null && remotePage.hasNext());
-
-            return allEntries;
-        } catch (Exception e) {
-            log.warn("Could not query MediaService storage ledger, falling back to local repository: {}", e.getMessage());
-            return ledgerRepository.findActiveLedgerInPeriodForUser(userId, start, end).stream()
-                    .map(storageUsageMapper::toLedgerDTO)
-                    .toList();
-        }
     }
 }

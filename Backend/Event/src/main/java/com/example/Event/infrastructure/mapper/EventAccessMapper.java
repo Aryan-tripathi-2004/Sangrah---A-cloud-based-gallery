@@ -63,12 +63,20 @@ public interface EventAccessMapper {
 
     @Mapping(target = "requestId", source = "document.id")
     @Mapping(target = "displayName", source = "resolvedDisplayName")
+    @Mapping(target = "avatarUrl", source = "resolvedAvatarUrl")
     @Mapping(target = "message", expression = "java(document.getMessage() != null ? document.getMessage() : \"\")")
     @Mapping(target = "requestedAt", source = "document.requestedAt")
-    AccessRequestResponse toAccessRequestResponse(EventAccessRequestDocument document, String resolvedDisplayName);
+    AccessRequestResponse toAccessRequestResponse(
+            EventAccessRequestDocument document,
+            String resolvedDisplayName,
+            String resolvedAvatarUrl);
+
+    default AccessRequestResponse toAccessRequestResponse(EventAccessRequestDocument document, String resolvedDisplayName) {
+        return toAccessRequestResponse(document, resolvedDisplayName, null);
+    }
 
     default AccessRequestResponse toAccessRequestResponse(EventAccessRequestDocument document) {
-        return toAccessRequestResponse(document, document != null ? document.getRequesterUserId() : null);
+        return toAccessRequestResponse(document, null, null);
     }
 
     default AccessStatusResponse toSimpleStatus(AccessStatus status, boolean hasAccess, boolean showRequestButton) {

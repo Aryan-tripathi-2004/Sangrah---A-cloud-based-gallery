@@ -5,6 +5,7 @@ import com.example.Billing.shared.enums.InvoiceStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.mongodb.repository.MongoRepository;
+import org.springframework.data.mongodb.repository.Query;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
@@ -16,8 +17,10 @@ public interface InvoiceRepository extends MongoRepository<InvoiceDocument, Stri
 
     Optional<InvoiceDocument> findByInvoiceId(String invoiceId);
 
+    @Query(value = "{ 'userId': ?0 }", fields = "{ 'pdfContent': 0 }")
     Page<InvoiceDocument> findByUserIdOrderByIssuedDateDesc(String userId, Pageable pageable);
 
+    @Query(value = "{ 'userId': ?0, 'billingPeriod.startDate': { $gte: ?1, $lte: ?2 } }", fields = "{ 'pdfContent': 0 }")
     List<InvoiceDocument> findByUserIdAndBillingPeriod_StartDateBetween(
         String userId,
         Instant startDate,
@@ -30,6 +33,7 @@ public interface InvoiceRepository extends MongoRepository<InvoiceDocument, Stri
         Instant endDate
     );
 
+    @Query(value = "{ 'status': ?0 }", fields = "{ 'pdfContent': 0 }")
     List<InvoiceDocument> findByStatusOrderByDueDateAsc(InvoiceStatus status);
 
     long countByUserIdAndStatus(String userId, InvoiceStatus status);

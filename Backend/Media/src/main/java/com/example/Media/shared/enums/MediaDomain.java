@@ -2,14 +2,7 @@ package com.example.Media.shared.enums;
 
 /**
  * Represents the business domain to which a media asset belongs.
- *
- * <p>Used to categorize and segregate media files across different feature areas,
- * enabling domain-scoped queries, storage quota enforcement, and billing ledger
- * segmentation. This enum eliminates the primitive obsession anti-pattern of
- * using raw {@code String} domain values throughout the service.</p>
- *
- * <p>MongoDB will persist these values as their {@link #name()} string (e.g., "GALLERY"),
- * ensuring full backward compatibility with any existing documents in the collection.</p>
+ * Standardizes PROFILE_PICTURE across the platform while supporting PROFILE_AVATAR as legacy alias.
  */
 public enum MediaDomain {
 
@@ -19,12 +12,48 @@ public enum MediaDomain {
     /** Media attached to event-related content (cover photos, attachments, etc.). */
     EVENTS,
     
-    /** Media used as a cover photo for an event. */
+    /** Legacy alias for event cover photos; new uploads are normalized to EVENTS with EVENT_COVER tag. */
+    @Deprecated(forRemoval = false)
     EVENT_COVER,
 
-    /** Media used as a user's profile avatar. */
+    /** Media used as a user's profile picture. */
+    PROFILE_PICTURE,
+
+    /** Legacy alias for PROFILE_PICTURE. */
+    @Deprecated(forRemoval = false)
     PROFILE_AVATAR,
 
     /** Media sent or received within the messaging feature. */
-    MESSAGING
+    MESSAGING;
+
+    /**
+     * Normalize legacy storage domain aliases so new uploads persist under canonical domains
+     * while historical documents continue to deserialize cleanly.
+     */
+    public MediaDomain normalizeForPersistence() {
+        if (this == EVENT_COVER) {
+            return EVENTS;
+        }
+        if (this == PROFILE_AVATAR) {
+            return PROFILE_PICTURE;
+        }
+        return this;
+    }
+
+    public static MediaDomain fromString(String domainStr) {
+        if (domainStr == null) return GALLERY;
+        String upper = domainStr.trim().toUpperCase();
+        if ("PROFILE_PICTURE".equals(upper) || "PROFILE_PICTURES".equals(upper) || "PROFILE_AVATAR".equals(upper)) {
+            return PROFILE_PICTURE;
+        }
+        try {
+            return MediaDomain.valueOf(upper);
+        } catch (IllegalArgumentException e) {
+            return GALLERY;
+        }
+    }
+
+    public boolean isProfilePicture() {
+        return this == PROFILE_PICTURE || this == PROFILE_AVATAR;
+    }
 }

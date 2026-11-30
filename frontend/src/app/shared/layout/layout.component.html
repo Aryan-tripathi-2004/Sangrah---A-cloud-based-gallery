@@ -1,133 +1,103 @@
-<div class="min-h-screen bg-gradient-to-b from-slate-950 to-slate-900 text-slate-100">
-  <!-- Header -->
-  <header class="border-b border-slate-800/50 bg-slate-900/50 backdrop-blur-sm sticky top-0 z-50">
-    <nav class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-      <div class="flex items-center justify-between h-16">
-        <!-- Logo -->
-        <!-- Logo -->
-        <a routerLink="/" class="flex items-center gap-2">
-          <div
-            class="w-8 h-8 bg-gradient-to-br from-blue-500 to-purple-600 rounded-lg flex items-center justify-center font-bold">
-            S
-          </div>
-          <span class="text-xl font-bold bg-gradient-to-r from-blue-400 to-purple-400 bg-clip-text text-transparent">
-            Sangrah
-          </span>
+<div
+  [style.color-scheme]="variant() === 'billing' ? 'only light' : 'only dark'"
+  [style.background-color]="variant() === 'billing' ? '#fafafa' : '#020617'"
+  [style.color]="variant() === 'billing' ? '#18181b' : '#f1f5f9'"
+  [class]="variant() === 'billing'
+    ? 'min-h-screen bg-zinc-50 text-zinc-900 flex flex-col font-sans antialiased'
+    : 'min-h-screen bg-gradient-to-b from-slate-950 to-slate-900 text-slate-100 flex flex-col font-sans antialiased'">
+  <header
+    [class]="variant() === 'billing'
+      ? 'bg-white border-b border-zinc-200 sticky top-0 z-40'
+      : 'border-b border-slate-800/50 bg-slate-900/50 backdrop-blur-sm sticky top-0 z-50'">
+    <div [class]="variant() === 'billing' ? 'w-full px-6 lg:px-8' : 'mx-auto max-w-7xl px-4 sm:px-6 lg:px-8'">
+      <div class="grid grid-cols-[1fr_auto] md:grid-cols-[1fr_auto_1fr] items-center h-16 gap-4">
+        <a routerLink="/" class="justify-self-start flex items-center gap-2.5 group shrink-0">
+          @if (variant() === 'billing') {
+            <svg class="w-7 h-7 text-zinc-900 transition-transform group-hover:scale-105" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z" />
+            </svg>
+            <span class="text-lg font-bold tracking-tight text-zinc-900">Sangrah</span>
+          } @else {
+            <div class="w-8 h-8 bg-gradient-to-br from-blue-500 to-purple-600 rounded-lg flex items-center justify-center font-bold text-white transition-transform group-hover:scale-105">
+              S
+            </div>
+            <span class="text-xl font-bold bg-gradient-to-r from-blue-400 to-purple-400 bg-clip-text text-transparent">
+              Sangrah
+            </span>
+          }
         </a>
 
-        <!-- Desktop Navigation -->
-        <div class="hidden md:flex items-center gap-1">
-          @if (!isAuthenticated()) {
-            <a routerLink="/login" routerLinkActive="bg-slate-700"
-            class="px-3 py-2 rounded-lg text-sm font-medium transition hover:bg-slate-800">Login</a>
-          }
-          @if (!isAuthenticated()) {
-            <a routerLink="/signup" routerLinkActive="bg-slate-700"
-            class="px-3 py-2 rounded-lg text-sm font-medium transition hover:bg-slate-800">Sign Up</a>
+        <nav aria-label="Primary" class="hidden md:flex justify-self-center items-center">
+          <ul class="flex items-center gap-1 list-none m-0 p-0">
+            @for (item of activeNavLinks(); track item.route) {
+              <li>
+                <a
+                  [routerLink]="item.route"
+                  routerLinkActive
+                  #navRla="routerLinkActive"
+                  [routerLinkActiveOptions]="{ exact: item.exact }"
+                  [attr.aria-current]="navRla.isActive ? 'page' : null"
+                  [class]="navLinkClasses(navRla.isActive)">
+                  {{ item.label }}
+                </a>
+              </li>
+            }
+          </ul>
+        </nav>
+
+        <div class="justify-self-end flex items-center gap-2 shrink-0">
+          @if (isAuthenticated()) {
+            <app-navbar-user-controls
+              [variant]="variant()"
+              [displayName]="currentUser()?.displayName || currentUser()?.email"
+              [avatarUrl]="currentUser()?.avatarUrl"
+              [unreadCount]="unreadCount()"
+              [showNotifications]="showNotifications()"
+              [profileAriaLabel]="profileAriaLabel()"
+              (toggleNotifications)="toggleNotifications()"
+              (logoutRequested)="logout()" />
           }
 
-          @if (isAuthenticated()) {
-            <a routerLink="/dashboard" routerLinkActive="bg-slate-700"
-            class="px-3 py-2 rounded-lg text-sm font-medium transition hover:bg-slate-800">Dashboard</a>
-          }
-          @if (isAuthenticated()) {
-            <a routerLink="/event" routerLinkActive="bg-slate-700"
-            class="px-3 py-2 rounded-lg text-sm font-medium transition hover:bg-slate-800">Events</a>
-          }
-          @if (isAuthenticated()) {
-            <a routerLink="/gallery" routerLinkActive="bg-slate-700"
-            class="px-3 py-2 rounded-lg text-sm font-medium transition hover:bg-slate-800">Gallery</a>
-          }
-          @if (isAuthenticated()) {
-            <a routerLink="/billing" routerLinkActive="bg-slate-700"
-            class="px-3 py-2 rounded-lg text-sm font-medium transition hover:bg-slate-800">Billing</a>
-          }
-          @if (isAuthenticated()) {
-            <a routerLink="/pending-requests" routerLinkActive="bg-slate-700"
-            class="px-3 py-2 rounded-lg text-sm font-medium transition hover:bg-slate-800">Requests</a>
-          }
-          @if (isAuthenticated()) {
-            <a routerLink="/profile" routerLinkActive="bg-slate-700"
-            class="px-3 py-2 rounded-lg text-sm font-medium transition hover:bg-slate-800">Profile</a>
-          }
-          @if (isAuthenticated()) {
-            <a routerLink="/about" routerLinkActive="bg-slate-700"
-            class="px-3 py-2 rounded-lg text-sm font-medium transition hover:bg-slate-800">About</a>
-          }
-
-          <!-- Notification Bell Icon -->
-          @if (isAuthenticated()) {
-            <button (click)="toggleNotifications()"
-              class="relative ml-2 p-2 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg transition"
-              title="Notifications">
-              🔔
-              @if (unreadCount(); as count) {
-                @if (count > 0) {
-                  <span
-                    class="absolute top-0 right-0 w-5 h-5 bg-red-600 rounded-full text-xs text-white flex items-center justify-center font-bold leading-none">
-                    {{ count > 99 ? '99+' : count }}
-                  </span>
-                }
-              }
-            </button>
-          }
-
-          @if (isAuthenticated()) {
-            <button (click)="logout()"
-            class="ml-4 px-4 py-2 rounded-lg bg-red-600/20 hover:bg-red-600/30 text-red-400 text-sm font-medium transition">Logout</button>
-          }
+          <button
+            type="button"
+            (click)="toggleMobileMenu()"
+            [attr.aria-expanded]="mobileMenuOpen()"
+            aria-controls="mobile-primary-menu"
+            aria-label="Toggle navigation menu"
+            [class]="variant() === 'billing'
+              ? 'md:hidden p-2 rounded-lg text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 transition cursor-pointer'
+              : 'md:hidden p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition cursor-pointer'">
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
         </div>
       </div>
-    </nav>
+
+      @if (mobileMenuOpen()) {
+        <app-navbar-mobile-menu
+          [variant]="variant()"
+          [links]="activeNavLinks()"
+          [authenticated]="isAuthenticated()"
+          [navLinkClassesFn]="navLinkClassesFn"
+          (closeRequested)="closeMobileMenu()"
+          (logoutRequested)="logout()" />
+      }
+    </div>
   </header>
 
-  <!-- Notification Panel (overlay) -->
   @if (showNotifications() && isAuthenticated()) {
-    <app-notification-panel
-      (closeRequested)="toggleNotifications()">
-    </app-notification-panel>
+    <app-notification-panel (closeRequested)="toggleNotifications()"></app-notification-panel>
   }
 
-  <!-- Main Content -->
-  <main class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8">
+  <main
+    [class]="variant() === 'billing'
+      ? 'flex-1 bg-zinc-50'
+      : 'flex-1 w-full mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8'">
     <ng-content></ng-content>
   </main>
 
-  <!-- Footer -->
-  <footer class="border-t border-slate-800/50 bg-slate-900/50 mt-16">
-    <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-12">
-      <div class="grid grid-cols-1 md:grid-cols-4 gap-8 mb-8">
-        <div>
-          <h3 class="text-lg font-bold mb-4">Sangrah</h3>
-          <p class="text-slate-400 text-sm">Cloud-based event and gallery management platform.</p>
-        </div>
-        <div>
-          <h4 class="font-semibold mb-4">Product</h4>
-          <ul class="space-y-2 text-sm text-slate-400">
-            <li><a href="#" class="hover:text-slate-200 transition">Features</a></li>
-            <li><a href="#" class="hover:text-slate-200 transition">Pricing</a></li>
-            <li><a href="#" class="hover:text-slate-200 transition">Security</a></li>
-          </ul>
-        </div>
-        <div>
-          <h4 class="font-semibold mb-4">Company</h4>
-          <ul class="space-y-2 text-sm text-slate-400">
-            <li><a href="#" class="hover:text-slate-200 transition">About Us</a></li>
-            <li><a href="#" class="hover:text-slate-200 transition">Blog</a></li>
-            <li><a href="#" class="hover:text-slate-200 transition">Contact</a></li>
-          </ul>
-        </div>
-        <div>
-          <h4 class="font-semibold mb-4">Legal</h4>
-          <ul class="space-y-2 text-sm text-slate-400">
-            <li><a href="#" class="hover:text-slate-200 transition">Privacy</a></li>
-            <li><a href="#" class="hover:text-slate-200 transition">Terms</a></li>
-          </ul>
-        </div>
-      </div>
-      <div class="border-t border-slate-800 pt-8 text-center text-sm text-slate-400">
-        <p>&copy; 2026 Sangrah. All rights reserved.</p>
-      </div>
-    </div>
-  </footer>
+  @if (shouldShowFooter()) {
+    <app-footer [variant]="variant()" />
+  }
 </div>

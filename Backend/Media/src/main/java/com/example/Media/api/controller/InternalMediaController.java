@@ -1,60 +1,88 @@
 package com.example.Media.api.controller;
 
-import com.example.Media.api.dto.response.StorageUsageLedgerResponse;
-import com.example.Media.api.dto.response.StorageUsageResponse;
+import com.example.Media.api.dto.response.MediaDeleteResponse;
+import com.example.Media.api.dto.response.MediaResponse;
 import com.example.Media.application.service.interfaces.IMediaService;
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.tags.Tag;
+import com.example.Media.shared.enums.ClassificationTag;
+import com.example.Media.shared.enums.MediaDomain;
+import com.example.Media.shared.enums.UploaderRole;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.domain.Page;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
-import java.time.Instant;
 import java.util.List;
 
-/**
- * Internal-only endpoints for inter-service communication with the Media microservice.
- * Gateway blocks external access to /internal/**.
- */
-@Slf4j
 @RestController
 @RequestMapping("/internal/api/v1/media")
 @RequiredArgsConstructor
-@Tag(name = "Internal Media", description = "Internal endpoints for billing and inter-service coordination")
 public class InternalMediaController {
 
     private final IMediaService mediaService;
 
-    @GetMapping("/usage")
-    @Operation(summary = "Get user storage usage")
-    public ResponseEntity<StorageUsageResponse> getStorageUsage(@RequestParam String userId) {
-        log.info("📊 [INTERNAL] Fetching storage usage for user: {}", userId);
-        return ResponseEntity.ok(mediaService.getStorageUsage(userId));
+    @PostMapping("/upload")
+    public ResponseEntity<MediaResponse> upload(
+            @RequestParam(required = false) String userId,
+            @RequestHeader(value = "X-User-Id", required = false) String headerUserId,
+            @RequestParam MediaDomain domain,
+            @RequestParam(required = false) String entityRefId,
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(required = false) String entityName,
+            @RequestParam(required = false) String uploaderUserId,
+            @RequestParam(required = false) String uploaderName,
+            @RequestParam(required = false) UploaderRole uploaderRole,
+            @RequestParam(required = false) ClassificationTag classificationTag) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(mediaService.uploadMediaInternal(userId, headerUserId, domain, entityRefId, file,
+                        entityName, uploaderUserId, uploaderName, uploaderRole, classificationTag));
     }
 
-    @GetMapping("/ledger/user")
-    @Operation(summary = "Get user storage ledger entries")
-    public ResponseEntity<Page<StorageUsageLedgerResponse>> getUserStorageLedger(
-            @RequestParam String userId,
-            @RequestParam(required = false) Instant startDate,
-            @RequestParam(required = false) Instant endDate,
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "50") int size) {
-        log.info("📊 [INTERNAL] Querying user ledger | user: {} | period: {} to {} | page: {} size: {}",
-                userId, startDate, endDate, page, size);
-        return ResponseEntity.ok(mediaService.getStorageLedger(userId, startDate, endDate, page, size));
+    @GetMapping("/{mediaId}")
+    public ResponseEntity<?> getMedia(
+            @PathVariable String mediaId,
+            @RequestHeader(value = HttpHeaders.ACCEPT, required = false) String acceptHeader,
+            @RequestHeader(value = HttpHeaders.RANGE, required = false) String rangeHeader,
+            @RequestParam(value = "raw", required = false) Boolean raw) {
+        return mediaService.getMediaResponse(mediaId, "SYSTEM", "INTERNAL", acceptHeader, rangeHeader, raw);
     }
 
-    @GetMapping("/ledger")
-    @Operation(summary = "Get paginated storage ledger entries")
-    public ResponseEntity<Page<StorageUsageLedgerResponse>> getPaginatedStorageLedger(
-            @RequestParam Instant startDate,
-            @RequestParam Instant endDate,
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "500") int size) {
-        log.info("📊 [INTERNAL] Querying paginated ledger | period: {} to {} | page: {} size: {}", startDate, endDate, page, size);
-        return ResponseEntity.ok(mediaService.getLedgerEntriesBetweenDates(startDate, endDate, page, size));
+    @DeleteMapping("/{mediaId}")
+    public MediaDeleteResponse delete(
+            @PathVariable String mediaId,
+            @RequestParam(required = false) String userId,
+            @RequestHeader(value = "X-User-Id", required = false) String headerUserId,
+            @RequestParam(required = false) String deletedByName) {
+        return mediaService.deleteMediaInternal(mediaId, userId, headerUserId, deletedByName);
+    }
+
+    @DeleteMapping("/bulk")
+    public MediaDeleteResponse deleteBulk(
+            @RequestBody List<String> mediaIds,
+            @RequestParam(required = false) String userId,
+            @RequestHeader(value = "X-User-Id", required = false) String headerUserId) {
+        return mediaService.deleteMediaBulkInternal(mediaIds, userId, headerUserId);
+    }
+
+    @PostMapping("/{mediaId}/restore")
+    public MediaResponse restore(@PathVariable String mediaId, @RequestParam String userId) {
+        return mediaService.restoreMedia(mediaId, userId, "INTERNAL");
+    }
+
+    @DeleteMapping("/{mediaId}/permanent")
+    public MediaDeleteResponse permanentDelete(@PathVariable String mediaId, @RequestParam String userId) {
+        return mediaService.permanentlyDeleteMedia(mediaId, userId, "INTERNAL");
+    }
+
+    @PutMapping("/{mediaId}/classify")
+    public void reclassify(
+            @PathVariable String mediaId,
+            @RequestParam MediaDomain domain,
+            @RequestParam(required = false) String entityRefId,
+            @RequestParam(required = false) String entityName,
+            @RequestParam(required = false) ClassificationTag classificationTag,
+            @RequestParam(required = false) String ownerUserId) {
+        mediaService.reclassifyMedia(mediaId, domain, entityRefId, entityName, classificationTag, ownerUserId);
     }
 }

@@ -49,8 +49,8 @@
         </div>
         @if (costEstimate(); as estimate) {
           <div>
-            <div class="text-3xl font-bold mb-1">${{ estimate.currentMonthData.estimatedCost | number:'1.0-2' }}</div>
-            <p class="text-xs text-slate-400 mb-3">Projected: ${{ estimate.currentMonthData.projectedMonthlyTotal | number:'1.0-2' }}/month</p>
+            <div class="text-3xl font-bold mb-1">{{ formatCurrency(estimate.currentMonthData.estimatedCost, estimate.currencySymbol || estimate.currency) }}</div>
+            <p class="text-xs text-slate-400 mb-3">Projected: {{ formatCurrency(estimate.currentMonthData.projectedMonthlyTotal, estimate.currencySymbol || estimate.currency) }}/month</p>
             <a routerLink="/billing" class="text-sm text-blue-400 hover:text-blue-300">View details →</a>
           </div>
         }
@@ -96,7 +96,7 @@
                   <h3 class="font-semibold text-lg">{{ event.title }}</h3>
                   <p class="text-sm text-slate-400">{{ event.description }}</p>
                   <div class="flex gap-4 mt-3 text-sm text-slate-400">
-                    <span>📅 {{ event.eventDate | date:'short' }}</span>
+                    <span>📅 {{ event.eventDate | date:'MMM d, y' }}</span>
                     @if (event.visibility === 'PUBLIC') {
                       <span class="text-green-400">🌐 Public</span>
                     }

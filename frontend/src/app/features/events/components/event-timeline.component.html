@@ -11,7 +11,7 @@
       (click)="sortBy.set('newest')"
       [class.bg-blue-600]="sortBy() === 'newest'"
       [class.bg-slate-700]="sortBy() !== 'newest'"
-      class="px-4 py-2 rounded-lg font-medium transition"
+      class="px-4 py-2 rounded-lg font-medium transition cursor-pointer"
       >
       📅 Newest
     </button>
@@ -19,7 +19,7 @@
       (click)="sortBy.set('oldest')"
       [class.bg-blue-600]="sortBy() === 'oldest'"
       [class.bg-slate-700]="sortBy() !== 'oldest'"
-      class="px-4 py-2 rounded-lg font-medium transition"
+      class="px-4 py-2 rounded-lg font-medium transition cursor-pointer"
       >
       📅 Oldest
     </button>
@@ -35,30 +35,45 @@
   @if (tokenReady() && approvedMedia().length > 0) {
     <div class="columns-1 sm:columns-2 md:columns-3 lg:columns-4 xl:columns-5 gap-4 md:gap-5">
       @for (media of sortedMedia(); track media.mediaId) {
-        <div class="break-inside-avoid bg-slate-800/50 border border-slate-700/30 rounded-lg overflow-hidden transition-all hover:shadow-lg hover:bg-slate-800 hover:-translate-y-1 cursor-pointer group mb-4 md:mb-5" (click)="onTileClick($event, media)">
+        <div class="relative break-inside-avoid bg-slate-800/50 border border-slate-700/30 rounded-lg overflow-hidden transition-all hover:shadow-lg hover:bg-slate-800 hover:-translate-y-1 cursor-pointer group mb-4 md:mb-5" (click)="onTileClick($event, media)">
           <!-- Image or Video Thumbnail -->
           @if (!isVideo(media)) {
-            <img
-              [src]="getMediaUrl(media.mediaId)"
-              [alt]="media.fileName"
-              class="w-full h-auto"
-              (error)="onImageError($event)"
+            @if (failedImageIds().has(media.mediaId)) {
+              <div class="w-full aspect-video bg-slate-800/80 border border-slate-700/50 flex flex-col items-center justify-center p-4 text-center">
+                <span class="text-3xl mb-1 text-slate-500">🖼️</span>
+                <span class="text-xs text-slate-400 font-medium truncate max-w-full">{{ media.fileName || 'Image preview unavailable' }}</span>
+              </div>
+            } @else {
+              <img
+                [src]="getMediaUrl(media.mediaId)"
+                [alt]="media.fileName || 'Event media'"
+                class="w-full h-auto object-cover block"
+                loading="lazy"
+                (error)="onImageError($event, media)"
               />
+            }
           }
           @if (isVideo(media)) {
-            <video
-              [src]="getMediaUrl(media.mediaId)"
-              class="w-full h-auto"
-              controls
-              muted
-              preload="metadata"
-              (error)="onMediaError($event)"
-            ></video>
+            <div class="relative w-full aspect-video bg-black/80 overflow-hidden flex items-center justify-center">
+              <video
+                [src]="getMediaUrl(media.mediaId) + '#t=0.1'"
+                class="w-full h-full object-cover"
+                controls
+                muted
+                playsinline
+                preload="metadata"
+                (error)="onMediaError($event)"
+              ></video>
+              <span class="absolute top-2 left-2 text-[10px] font-bold text-white bg-black/70 backdrop-blur-xs px-2 py-0.5 rounded shadow-xs pointer-events-none">
+                ▶ Video
+              </span>
+            </div>
           }
           <!-- Delete Button Overlay -->
           <button
             (click)="deleteMedia($event, media.mediaId)"
-            class="absolute top-2 right-2 px-2 py-1 bg-red-600/80 hover:bg-red-600 opacity-0 group-hover:opacity-100 rounded text-xs font-semibold text-white transition"
+            class="absolute top-2 right-2 px-2.5 py-1 bg-red-600/90 hover:bg-red-600 opacity-0 group-hover:opacity-100 rounded text-xs font-semibold text-white transition shadow-sm z-10 cursor-pointer"
+            title="Delete media from event"
             >
             Delete
           </button>
@@ -72,7 +87,7 @@
         <button
           (click)="loadMore()"
           [disabled]="isLoading()"
-          class="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:bg-slate-700 text-white rounded-lg font-medium transition flex items-center gap-2 shadow-md hover:shadow-lg disabled:cursor-not-allowed">
+          class="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:bg-slate-700 text-white rounded-lg font-medium transition flex items-center gap-2 shadow-md hover:shadow-lg disabled:cursor-not-allowed cursor-pointer">
           @if (isLoading()) {
             <span class="inline-block animate-spin">⏳</span>
             <span>Loading photos...</span>
@@ -108,6 +123,7 @@
       <p class="text-3xl font-bold">{{ rejectedCount() }}</p>
     </div>
   </div>
+
   <!-- Preview Modal -->
   @if (previewOpen()) {
     <app-media-preview-modal

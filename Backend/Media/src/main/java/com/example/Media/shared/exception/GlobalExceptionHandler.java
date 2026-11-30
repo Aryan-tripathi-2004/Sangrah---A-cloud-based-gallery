@@ -2,6 +2,7 @@ package com.example.Media.shared.exception;
 
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -9,15 +10,19 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.http.converter.HttpMessageNotWritableException;
 import org.springframework.lang.NonNull;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.net.URI;
 import java.time.Instant;
@@ -80,6 +85,22 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 "invalid-body",
                 request);
         return ResponseEntity.badRequest().body(problem);
+    }
+
+    @Override
+    protected ResponseEntity<Object> handleHttpMessageNotWritable(
+            @NonNull HttpMessageNotWritableException ex,
+            @NonNull HttpHeaders headers,
+            @NonNull HttpStatusCode status,
+            @NonNull WebRequest request) {
+        log.error("❌ HttpMessageNotWritableException caught: {}", ex.getMessage(), ex);
+        ProblemDetail problem = buildProblemDetail(
+                HttpStatus.INTERNAL_SERVER_ERROR,
+                "Message Not Writable",
+                ex.getMessage(),
+                "message-not-writable",
+                request);
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(problem);
     }
 
     @ExceptionHandler(ConstraintViolationException.class)
@@ -171,6 +192,58 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 "The resource was modified by another transaction. Please reload and try again.",
                 "conflict",
                 request));
+    }
+
+    @ExceptionHandler(SecurityException.class)
+    public ResponseEntity<ProblemDetail> handleSecurityException(
+            SecurityException ex,
+            WebRequest request) {
+        log.warn("Forbidden access in Media service: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(buildProblemDetail(
+                HttpStatus.FORBIDDEN, "Forbidden", ex.getMessage(), "forbidden", request));
+    }
+
+    @ExceptionHandler(DuplicateKeyException.class)
+    public ResponseEntity<ProblemDetail> handleDuplicateKey(
+            DuplicateKeyException ex,
+            WebRequest request) {
+        log.warn("Duplicate key conflict in Media service: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(buildProblemDetail(
+                HttpStatus.CONFLICT, "Duplicate Resource Conflict", "A conflicting resource already exists.", "conflict", request));
+    }
+
+    @Override
+    protected ResponseEntity<Object> handleMissingServletRequestParameter(
+            @NonNull MissingServletRequestParameterException ex,
+            @NonNull HttpHeaders headers,
+            @NonNull HttpStatusCode status,
+            @NonNull WebRequest request) {
+        return ResponseEntity.badRequest().body(buildProblemDetail(
+                HttpStatus.BAD_REQUEST,
+                "Missing Request Parameter",
+                "Required request parameter '" + ex.getParameterName() + "' is missing.",
+                "missing-parameter",
+                request));
+    }
+
+    @Override
+    protected ResponseEntity<Object> handleNoResourceFoundException(
+            @NonNull NoResourceFoundException ex,
+            @NonNull HttpHeaders headers,
+            @NonNull HttpStatusCode status,
+            @NonNull WebRequest request) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(buildProblemDetail(
+                HttpStatus.NOT_FOUND, "Endpoint Not Found", ex.getMessage(), "not-found", request));
+    }
+
+    @Override
+    protected ResponseEntity<Object> handleHttpRequestMethodNotSupported(
+            @NonNull HttpRequestMethodNotSupportedException ex,
+            @NonNull HttpHeaders headers,
+            @NonNull HttpStatusCode status,
+            @NonNull WebRequest request) {
+        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).body(buildProblemDetail(
+                HttpStatus.METHOD_NOT_ALLOWED, "Method Not Allowed", ex.getMessage(), "method-not-allowed", request));
     }
 
     @ExceptionHandler(Exception.class)

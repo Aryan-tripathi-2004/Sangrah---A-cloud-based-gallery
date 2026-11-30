@@ -3,74 +3,62 @@ package com.example.Media.application.service.interfaces;
 import com.example.Media.api.dto.response.HealthResponse;
 import com.example.Media.api.dto.response.MediaDeleteResponse;
 import com.example.Media.api.dto.response.MediaResponse;
-import com.example.Media.api.dto.response.StorageUsageLedgerResponse;
-import com.example.Media.api.dto.response.StorageUsageResponse;
+import com.example.Media.shared.enums.ClassificationTag;
 import com.example.Media.shared.enums.MediaDomain;
-import org.springframework.core.io.Resource;
+import com.example.Media.shared.enums.UploaderRole;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.time.Instant;
 import java.util.List;
 
 /**
- * Service contract for all media lifecycle operations.
+ * Facade contract for media asset lifecycle operations.
  */
 public interface IMediaService {
 
     MediaResponse uploadMedia(String userId, MediaDomain domain, String entityRefId, MultipartFile file);
 
-    Resource getMediaFile(String mediaId);
+    MediaResponse uploadMedia(String userId, MediaDomain domain, String entityRefId, MultipartFile file,
+                              String entityName, String uploaderUserId, String uploaderName,
+                              UploaderRole uploaderRole, List<String> customTags);
 
-    ResponseEntity<?> getMediaResponse(String mediaId, String callerUserId, String role, String acceptHeader);
+    MediaResponse uploadMedia(String userId, MediaDomain domain, String entityRefId, MultipartFile file,
+                              String entityName, String uploaderUserId, String uploaderName,
+                              UploaderRole uploaderRole, List<String> customTags, ClassificationTag classificationTag);
+
+    MediaResponse uploadMediaInternal(String userId, String headerUserId, MediaDomain domain, String entityRefId,
+                                      MultipartFile file, String entityName, String uploaderUserId, String uploaderName,
+                                      UploaderRole uploaderRole, ClassificationTag classificationTag);
+
+    ResponseEntity<?> getMediaResponse(String mediaId, String callerUserId, String role, String acceptHeader, String rangeHeader, Boolean raw);
+
+    void reclassifyMedia(String mediaId, MediaDomain domain, String entityRefId, String entityName, ClassificationTag classificationTag, String ownerUserId);
 
     MediaResponse getMediaById(String mediaId);
 
-    default MediaResponse getMediaDetails(String mediaId) {
-        return getMediaById(mediaId);
-    }
-
     MediaResponse getAuthorizedMediaDetails(String mediaId, String callerUserId, String role);
 
-    boolean shouldStreamBinary(String acceptHeader);
+    MediaDeleteResponse deleteMedia(String mediaId, String userId, String role, String deletedByName);
 
-    MediaDeleteResponse deleteMedia(String mediaId);
-
-    MediaDeleteResponse deleteMedia(String mediaId, String userId, String role);
-
-    MediaDeleteResponse deleteMediaBulk(List<String> mediaIds);
+    MediaDeleteResponse deleteMediaInternal(String mediaId, String userId, String headerUserId, String deletedByName);
 
     MediaDeleteResponse deleteMediaBulk(List<String> mediaIds, String userId, String role);
 
-    List<MediaResponse> listMediaByUser(String userId);
+    MediaDeleteResponse deleteMediaBulkInternal(List<String> mediaIds, String userId, String headerUserId);
 
-    Page<MediaResponse> listMediaByUser(String userId, Pageable pageable);
+    MediaResponse restoreMedia(String mediaId, String userId);
 
-    List<MediaResponse> listMediaByUserAndDomain(String userId, MediaDomain domain);
+    MediaResponse restoreMedia(String mediaId, String userId, String role);
 
-    Page<MediaResponse> listMediaByUserAndDomain(String userId, MediaDomain domain, Pageable pageable);
+    MediaDeleteResponse permanentlyDeleteMedia(String mediaId, String userId);
+
+    MediaDeleteResponse permanentlyDeleteMedia(String mediaId, String userId, String role);
 
     List<MediaResponse> listAuthorizedMedia(String userId, String callerUserId, String role, MediaDomain domain);
 
     Page<MediaResponse> listAuthorizedMedia(String userId, String callerUserId, String role, MediaDomain domain, Pageable pageable);
-
-    long getStorageUsageBytes(String userId);
-
-    StorageUsageResponse getStorageUsage(String userId);
-
-    StorageUsageResponse getAuthorizedStorageUsage(String userId, String headerUserId, String role);
-
-    List<StorageUsageLedgerResponse> getStorageLedger(String userId, Instant start, Instant end);
-
-    Page<StorageUsageLedgerResponse> getStorageLedger(String userId, Instant start, Instant end, int page, int size);
-
-    List<StorageUsageLedgerResponse> getAuthorizedStorageLedger(String userId, Instant startDate, Instant endDate, String headerUserId, String role);
-
-    Page<StorageUsageLedgerResponse> getAuthorizedStorageLedger(String userId, Instant startDate, Instant endDate, int page, int size, String headerUserId, String role);
-
-    Page<StorageUsageLedgerResponse> getLedgerEntriesBetweenDates(Instant startDate, Instant endDate, int page, int size);
 
     HealthResponse getHealth();
 }

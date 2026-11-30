@@ -1,0 +1,128 @@
+<div class="flex flex-col gap-6">
+  @if (errorMessage(); as errMsg) {
+    <div role="alert" class="px-4 py-3 rounded-xl border border-rose-200 bg-rose-50 text-xs text-rose-800 flex items-center justify-between gap-3">
+      <span>{{ errMsg }}</span>
+      <button
+        type="button"
+        (click)="retryLoad()"
+        class="px-3 py-1 rounded-lg bg-white border border-rose-200 text-rose-700 hover:bg-rose-100 font-semibold transition cursor-pointer">
+        Retry
+      </button>
+    </div>
+  }
+
+  @if (actionFeedback(); as feedback) {
+    <div
+      class="px-4 py-3 rounded-xl border text-xs font-medium flex items-center justify-between"
+      [class.bg-emerald-50]="feedback.type === 'success'"
+      [class.border-emerald-200]="feedback.type === 'success'"
+      [class.text-emerald-800]="feedback.type === 'success'"
+      [class.bg-rose-50]="feedback.type === 'error'"
+      [class.border-rose-200]="feedback.type === 'error'"
+      [class.text-rose-800]="feedback.type === 'error'">
+      <span>{{ feedback.message }}</span>
+      <button type="button" (click)="actionFeedback.set(null)" aria-label="Dismiss notification" class="text-current/70 hover:text-current ml-4 cursor-pointer">✕</button>
+    </div>
+  }
+
+  @if (overview(); as ov) {
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+        <div class="flex items-center gap-2 text-zinc-500 text-xs mb-1">
+          <svg class="w-4 h-4 text-zinc-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+          </svg>
+          <span class="font-medium">Deleted Media</span>
+        </div>
+        <div class="text-2xl font-bold text-zinc-900 tracking-tight">{{ formatBytes(ov.deletedMediaBytes) }}</div>
+        <p class="text-xs text-zinc-400 mt-1">{{ ov.deletedMediaFiles }} files</p>
+      </div>
+
+      <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+        <div class="flex items-center gap-2 text-zinc-500 text-xs mb-1">
+          <svg class="w-4 h-4 text-zinc-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+          </svg>
+          <span class="font-medium">Uploaded Media</span>
+        </div>
+        <div class="text-2xl font-bold text-zinc-900 tracking-tight">{{ formatBytes(ov.uploadedMediaBytes) }}</div>
+        <p class="text-xs text-zinc-400 mt-1">{{ ov.uploadedMediaFiles }} files</p>
+      </div>
+
+      <div class="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs">
+        <div class="flex items-center gap-2 text-zinc-500 text-xs mb-1">
+          <svg class="w-4 h-4 text-zinc-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+          </svg>
+          <span class="font-medium">Net Storage Change</span>
+        </div>
+        <div class="text-2xl font-bold tracking-tight" [class.text-emerald-600]="ov.netStorageChangeBytes >= 0" [class.text-rose-600]="ov.netStorageChangeBytes < 0">
+          {{ ov.netStorageChangeBytes >= 0 ? '+' : '' }}{{ formatBytes(ov.netStorageChangeBytes) }}
+        </div>
+        <p class="text-xs text-zinc-400 mt-1">({{ formatBytes(ov.uploadedMediaBytes) }} - {{ formatBytes(ov.deletedMediaBytes) }})</p>
+      </div>
+
+      <div class="bg-zinc-100/70 p-4 rounded-2xl border border-zinc-200/80 flex items-start gap-3 text-xs text-zinc-600">
+        <svg class="w-5 h-5 text-zinc-500 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+        <p class="leading-relaxed">Deleted media is not counted in your active storage, but activity records are kept for audit and recovery until 11:55 PM.</p>
+      </div>
+    </div>
+  }
+
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <div class="lg:col-span-3">
+      @if (overview(); as ov) {
+        <app-explorer-folder-tree
+          [folderTree]="ov.folderTree"
+          [selectedFolder]="selectedFolder()"
+          (folderSelected)="onFolderSelected($event)" />
+      }
+    </div>
+
+    <div class="lg:col-span-9 bg-white p-6 rounded-2xl border border-zinc-200 shadow-2xs flex flex-col gap-4 min-w-0">
+      <app-explorer-filter-popover
+        [folderName]="selectedFolder().name"
+        [folderType]="selectedFolder().type"
+        [totalItems]="totalItems()"
+        [searchQuery]="searchQuery()"
+        [viewMode]="viewMode()"
+        [selectedTag]="selectedTag()"
+        (searchChange)="onSearchInput($event)"
+        (searchSubmit)="loadFolderItems(0, false)"
+        (viewModeChange)="viewMode.set($event)"
+        (tagChange)="onTagFilterChange($event)" />
+
+      <app-explorer-media-view
+        [items]="items()"
+        [viewMode]="viewMode()"
+        [folderType]="selectedFolder().type"
+        [isLoading]="isLoading()"
+        [isLoadingMore]="isLoadingMore()"
+        [hasMore]="hasMore()"
+        [totalItems]="totalItems()"
+        (mediaSelected)="selectedMediaDetail.set($event)"
+        (restoreRequested)="restoreItem($event)"
+        (permanentDeleteRequested)="permanentDeleteItem($event)"
+        (loadMore)="loadMoreItems()" />
+    </div>
+  </div>
+
+  <app-explorer-media-drawer
+    [media]="selectedMediaDetail()"
+    (closed)="selectedMediaDetail.set(null)"
+    (restoreRequested)="restoreItem($event)"
+    (permanentDeleteRequested)="permanentDeleteItem($event)" />
+
+  <app-confirm-dialog
+    [open]="pendingConfirmAction() !== null"
+    [title]="pendingConfirmAction()?.kind === 'permanent_delete' ? 'Permanently Delete Media' : 'Restore Media'"
+    [message]="pendingConfirmAction()?.kind === 'permanent_delete'
+      ? 'Are you sure you want to permanently delete this media file immediately? This cannot be undone.'
+      : 'Restore this media item back to its original location?'"
+    [confirmLabel]="pendingConfirmAction()?.kind === 'permanent_delete' ? 'Delete Permanently' : 'Restore'"
+    [destructive]="pendingConfirmAction()?.kind === 'permanent_delete'"
+    (confirmed)="onConfirmDialogAccepted()"
+    (cancelled)="onConfirmDialogCancelled()" />
+</div>

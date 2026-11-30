@@ -8,6 +8,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.util.regex.Pattern;
+
 /**
  * Integration service for user identity lookups against Auth Service.
  * Decouples domain validation, exception translation, and fallback mapping
@@ -18,7 +20,38 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class UserIntegrationService {
 
+    private static final Pattern HEX_OBJECT_ID_PATTERN = Pattern.compile("^[0-9a-fA-F]{24}$");
+    private static final String DEFAULT_USER_DISPLAY_NAME = "User";
+
     private final UserServiceClient userServiceClient;
+
+    public record UserProfile(String userId, String displayName, String email, String avatarUrl) {}
+
+    public UserProfile getUserProfile(String userId) {
+        if (userId == null || userId.isBlank()) {
+            return new UserProfile(userId, "Unknown", null, null);
+        }
+
+        try {
+            log.debug("Fetching full user profile from Auth Service for id: {}", userId);
+            AuthUserLookupResponse response = userServiceClient.findUser(userId, null);
+            if (response != null) {
+                String resolvedName = sanitizeDisplayName(response.resolvedDisplayName());
+                return new UserProfile(
+                        response.resolvedUserId() != null ? response.resolvedUserId() : userId,
+                        resolvedName,
+                        response.resolvedEmail(),
+                        response.resolvedAvatarUrl()
+                );
+            }
+        } catch (FeignException e) {
+            log.error("Network error fetching user profile for {}: {}", userId, e.getMessage(), e);
+        } catch (Exception e) {
+            log.error("Unexpected error fetching user profile for {}: {}", userId, e.getMessage(), e);
+        }
+
+        return new UserProfile(userId, DEFAULT_USER_DISPLAY_NAME, null, null);
+    }
 
     public String getUserIdByEmail(String email) {
         if (email == null || email.isBlank()) {
@@ -47,31 +80,18 @@ public class UserIntegrationService {
     }
 
     public String getUserDisplayName(String userId) {
-        if (userId == null || userId.isBlank()) {
-            return "Unknown";
+        return getUserProfile(userId).displayName();
+    }
+
+    private String sanitizeDisplayName(String rawDisplayName) {
+        if (rawDisplayName == null || rawDisplayName.isBlank()) {
+            return DEFAULT_USER_DISPLAY_NAME;
         }
-
-        try {
-            log.debug("Fetching user info from Auth Service for id: {}", userId);
-            AuthUserLookupResponse response = userServiceClient.findUser(userId, null);
-            if (response != null) {
-                String displayName = response.resolvedDisplayName();
-                if (displayName != null && !displayName.isBlank()) {
-                    return displayName;
-                }
-
-                String email = response.resolvedEmail();
-                if (email != null && !email.isBlank()) {
-                    return email;
-                }
-            }
-        } catch (FeignException e) {
-            log.error("Network error fetching user display name for {}: {}", userId, e.getMessage(), e);
-        } catch (Exception e) {
-            log.error("Unexpected error fetching user display name for {}: {}", userId, e.getMessage(), e);
+        String trimmed = rawDisplayName.trim();
+        if (trimmed.contains("@") || HEX_OBJECT_ID_PATTERN.matcher(trimmed).matches()) {
+            return DEFAULT_USER_DISPLAY_NAME;
         }
-
-        return userId;
+        return trimmed;
     }
 
     public String getUserEmail(String userId) {

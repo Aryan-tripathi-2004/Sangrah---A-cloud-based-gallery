@@ -49,11 +49,14 @@
             class="border border-slate-200 dark:border-slate-700 rounded-lg p-4 bg-white dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-600 transition">
             <div class="flex items-center justify-between mb-3">
               <div class="flex items-center gap-3">
-                <div class="h-10 w-10 rounded-full bg-slate-200 dark:bg-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 font-bold text-sm">
-                  {{ (collab.displayName || collab.email || 'U').charAt(0).toUpperCase() }}
-                </div>
+                <app-user-avatar
+                  [name]="collab.displayName || collab.email || 'Collaborator'"
+                  [avatarUrl]="collab.avatarUrl"
+                  size="lg"
+                  tone="slate"
+                  [decorative]="true" />
                 <div>
-                  <p class="font-semibold text-slate-900 dark:text-white text-sm">{{ collab.displayName || collab.email || collab.userId }}</p>
+                  <p class="font-semibold text-slate-900 dark:text-white text-sm">{{ collab.displayName || 'Collaborator' }}</p>
                   <p class="text-xs text-slate-500">{{ collab.email || 'Collaborator' }}</p>
                 </div>
               </div>

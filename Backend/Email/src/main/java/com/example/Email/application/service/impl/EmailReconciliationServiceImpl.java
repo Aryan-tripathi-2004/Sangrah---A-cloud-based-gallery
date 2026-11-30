@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -56,8 +57,8 @@ public class EmailReconciliationServiceImpl implements IEmailReconciliationServi
 
         List<EmailLogDocument> stuckEmails;
         try {
-            stuckEmails = emailLogRepository.findByStatusAndCreatedAtBefore(
-                    EmailStatus.PENDING, cutoffTime, PageRequest.of(0, Math.max(1, batchSize))).getContent();
+            stuckEmails = emailLogRepository.findReconcilableEmails(
+                    EmailStatus.PENDING, cutoffTime, cutoffTime, PageRequest.of(0, Math.max(1, batchSize))).getContent();
         } catch (Exception ex) {
             log.error("❌ [RECONCILIATION] Failed to query pending email logs: {}", ex.getMessage(), ex);
             return;
@@ -72,12 +73,31 @@ public class EmailReconciliationServiceImpl implements IEmailReconciliationServi
                 stuckEmails.size());
 
         for (EmailLogDocument emailLog : stuckEmails) {
-            reconcileSingleEmail(emailLog);
+            reconcileSingleEmail(emailLog, cutoffTime);
         }
     }
 
-    private void reconcileSingleEmail(EmailLogDocument emailLog) {
-        String emailId = emailLog.getEmailId();
+    private void reconcileSingleEmail(EmailLogDocument emailLog, Instant cutoffTime) {
+        String emailId = (emailLog.getEmailId() != null && !emailLog.getEmailId().isBlank())
+                ? emailLog.getEmailId()
+                : emailLog.getId();
+
+        if (emailLog.getSentAt() != null) {
+            log.info("🩹 [RECONCILIATION] Email {} already has sentAt={}; self-healing status to SENT without resending.",
+                    emailId, emailLog.getSentAt());
+            emailLog.setStatus(EmailStatus.SENT);
+            emailLog.setFailureReason(null);
+            emailLog.setAttachmentBytes(null);
+            saveSafely(emailLog, emailId);
+            return;
+        }
+
+        if (emailLog.getLastRetryAt() != null && !emailLog.getLastRetryAt().isBefore(cutoffTime)) {
+            log.debug("⏳ [RECONCILIATION] Skipping email {} until retry cooldown elapses (lastRetryAt={}).",
+                    emailId, emailLog.getLastRetryAt());
+            return;
+        }
+
         int currentRetries = emailLog.getRetryCount() != null ? emailLog.getRetryCount() : 0;
 
         if (currentRetries >= maxRetries) {
@@ -86,7 +106,7 @@ public class EmailReconciliationServiceImpl implements IEmailReconciliationServi
             emailLog.setStatus(EmailStatus.FAILED);
             emailLog.setFailureReason("Exceeded maximum reconciliation retry attempts (" + maxRetries + ")");
             emailLog.setAttachmentBytes(null);
-            emailLogRepository.save(emailLog);
+            saveSafely(emailLog, emailId);
             return;
         }
 
@@ -94,14 +114,17 @@ public class EmailReconciliationServiceImpl implements IEmailReconciliationServi
             log.warn("⚠️ [RECONCILIATION] Email {} has no cached HTML content (legacy log). Marking as FAILED.", emailId);
             emailLog.setStatus(EmailStatus.FAILED);
             emailLog.setFailureReason("Cannot reconcile email without stored content payload");
-            emailLogRepository.save(emailLog);
+            emailLog.setAttachmentBytes(null);
+            saveSafely(emailLog, emailId);
             return;
         }
 
         int nextRetryCount = currentRetries + 1;
         emailLog.setRetryCount(nextRetryCount);
         emailLog.setLastRetryAt(Instant.now());
-        emailLogRepository.save(emailLog);
+        if (!saveSafely(emailLog, emailId)) {
+            return;
+        }
 
         String fromEmail = emailLog.getFromEmail() != null ? emailLog.getFromEmail() : defaultFromEmail;
         String subject = emailLog.getSubject() != null ? emailLog.getSubject() : "Notification from Sangrah";
@@ -135,6 +158,16 @@ public class EmailReconciliationServiceImpl implements IEmailReconciliationServi
             }
         } catch (Exception ex) {
             log.error("❌ [RECONCILIATION] Failed to requeue email {}: {}", emailId, ex.getMessage(), ex);
+        }
+    }
+
+    private boolean saveSafely(EmailLogDocument emailLog, String emailId) {
+        try {
+            emailLogRepository.save(emailLog);
+            return true;
+        } catch (OptimisticLockingFailureException ex) {
+            log.warn("⚠️ [RECONCILIATION] Concurrent state update detected for email {}; skipping duplicate work.", emailId);
+            return false;
         }
     }
 }

@@ -171,7 +171,7 @@ export class ProfileComponent implements OnInit {
     this.isUploadingAvatar.set(true);
     this.showFeedback(null);
 
-    this.userApi.uploadProfileAvatar(file)
+    this.userApi.uploadProfilePicture(file)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (updatedUser) => {

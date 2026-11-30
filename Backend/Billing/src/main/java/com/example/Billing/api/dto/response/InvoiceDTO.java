@@ -18,7 +18,9 @@ public record InvoiceDTO(
     InvoiceStatus status,
     Instant issuedDate,
     Instant dueDate,
-    Instant paidDate
+    Instant paidDate,
+    String currency,
+    String currencySymbol
 ) {
     @Builder
     public record BillingPeriodDTO(
@@ -41,6 +43,7 @@ public record InvoiceDTO(
         BigDecimal subtotal,
         BigDecimal taxRate,
         BigDecimal tax,
-        BigDecimal totalAmount
+        BigDecimal totalAmount,
+        String currency
     ) {}
 }

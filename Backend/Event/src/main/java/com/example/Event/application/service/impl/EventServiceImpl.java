@@ -10,23 +10,19 @@ import com.example.Event.api.dto.response.EventResponse;
 import com.example.Event.api.dto.response.EventSettingsResponse;
 import com.example.Event.api.dto.response.EventSummaryResponse;
 import com.example.Event.api.dto.response.EventUpdateResponse;
+import com.example.Event.application.service.interfaces.IEventActivityLogService;
 import com.example.Event.application.service.interfaces.IEventCollaboratorService;
-import com.example.Event.application.service.interfaces.IEventInternalService;
+import com.example.Event.application.service.interfaces.IEventCoverService;
 import com.example.Event.application.service.interfaces.IEventService;
-import com.example.Event.infrastructure.client.MediaServiceClient;
-import com.example.Event.infrastructure.client.dto.MediaServiceResponse;
-import com.example.Event.infrastructure.mapper.EventInternalMapper;
 import com.example.Event.infrastructure.mapper.EventMapper;
 import com.example.Event.infrastructure.persistence.document.EventAccessRequestDocument;
+import com.example.Event.infrastructure.persistence.document.EventActivityLogDocument;
 import com.example.Event.infrastructure.persistence.document.EventDocument;
 import com.example.Event.infrastructure.persistence.document.EventMediaApprovalDocument;
-import com.example.Event.infrastructure.persistence.document.EventMediaDocument;
-import com.example.Event.infrastructure.persistence.document.OrphanedMediaLogDocument;
 import com.example.Event.infrastructure.persistence.repository.EventAccessRequestRepository;
 import com.example.Event.infrastructure.persistence.repository.EventMediaApprovalRepository;
-import com.example.Event.infrastructure.persistence.repository.EventMediaRepository;
 import com.example.Event.infrastructure.persistence.repository.EventRepository;
-import com.example.Event.infrastructure.persistence.repository.OrphanedMediaLogRepository;
+import com.example.Event.infrastructure.client.MediaServiceClient;
 import com.example.Event.shared.enums.AccessStatus;
 import com.example.Event.shared.enums.ApprovalStatus;
 import com.example.Event.shared.enums.EventStatus;
@@ -37,6 +33,7 @@ import com.example.Event.shared.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import com.example.Event.shared.enums.MediaDomain;
+import org.bson.types.ObjectId;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -47,7 +44,9 @@ import org.springframework.web.multipart.MultipartFile;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Map;
@@ -58,38 +57,26 @@ import java.util.stream.Collectors;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class EventServiceImpl implements IEventService, IEventInternalService {
+public class EventServiceImpl implements IEventService {
 
     private final EventRepository eventRepository;
-    private final EventMediaRepository eventMediaRepository;
     private final EventMediaApprovalRepository eventMediaApprovalRepository;
     private final EventAccessRequestRepository eventAccessRequestRepository;
     private final MediaServiceClient mediaServiceClient;
     private final IEventCollaboratorService collaboratorService;
-    private final OrphanedMediaLogRepository orphanedMediaLogRepository;
+    private final IEventCoverService eventCoverService;
     private final EventMapper eventMapper;
-    private final EventInternalMapper eventInternalMapper;
+    private final IEventActivityLogService activityLogService;
 
     @Override
     public EventCreateResponse createEvent(EventRequest request, MultipartFile coverMedia, String userId) {
         validateCreatePayload(request);
 
-        String coverMediaId = null;
+        String preAssignedEventId = new ObjectId().toString();
+        String coverMediaId = eventCoverService.uploadCover(preAssignedEventId, request.title(), coverMedia, userId);
 
-        // Step 1: Perform network I/O OUTSIDE any database transaction
-        if (coverMedia != null && !coverMedia.isEmpty()) {
-            MediaServiceResponse uploadResponse = mediaServiceClient.uploadMedia(
-                    coverMedia,
-                    MediaDomain.EVENT_COVER,
-                    null,
-                    userId);
-            coverMediaId = extractMediaId(uploadResponse);
-        }
-
-        // Delegate translation strictly to the Mapper layer
         EventDocument event = eventMapper.toDocument(request);
-
-        // Assign internally generated service-level defaults post-mapping
+        event.setId(preAssignedEventId);
         event.setOwnerUserId(userId);
         event.setEventDate(parseEventDate(request.eventDate(), true));
         event.setStatus(EventStatus.ACTIVE);
@@ -98,32 +85,46 @@ public class EventServiceImpl implements IEventService, IEventInternalService {
         event.setCreatedAt(now);
         event.setUpdatedAt(now);
 
-        // Step 2: Delegate database operations with compensation rollback
         EventDocument savedEvent;
         try {
             savedEvent = eventRepository.save(event);
             log.info("Event created successfully: {} with ID: {}", savedEvent.getTitle(), savedEvent.getId());
         } catch (Exception ex) {
-            // Compensation: If database transaction fails, clean up the newly uploaded remote binary
-            if (coverMediaId != null) {
-                try {
-                    mediaServiceClient.deleteMedia(coverMediaId, userId);
-                    log.warn("🧹 Cleaned up newly uploaded cover media {} after event creation failure", coverMediaId);
-                } catch (Exception cleanupError) {
-                    log.error("Failed to clean up newly uploaded cover media {}: {}", coverMediaId, cleanupError.getMessage(), cleanupError);
-                    try {
-                        orphanedMediaLogRepository.save(OrphanedMediaLogDocument.builder()
-                                .oldMediaId(coverMediaId)
-                                .userId(userId)
-                                .errorMessage(cleanupError.getMessage())
-                                .createdAt(Instant.now())
-                                .build());
-                    } catch (Exception orphanLogError) {
-                        log.error("Failed to persist orphaned media log for {}: {}", coverMediaId, orphanLogError.getMessage(), orphanLogError);
-                    }
-                }
-            }
+            eventCoverService.compensateCoverUpload(coverMediaId, userId, true, preAssignedEventId);
             throw ex;
+        }
+
+        // Record activity log for EVENT_CREATED
+        activityLogService.logActivity(EventActivityLogDocument.builder()
+                .eventId(savedEvent.getId())
+                .eventTitle(savedEvent.getTitle())
+                .ownerUserId(userId)
+                .actorUserId(userId)
+                .actorName(userId)
+                .actorRole("OWNER")
+                .actionType("EVENT_CREATED")
+                .details("Event created: " + savedEvent.getTitle())
+                .timestamp(now)
+                .build());
+
+        // Record activity log for COVER_UPLOADED if cover was provided
+        if (coverMediaId != null && coverMedia != null) {
+            activityLogService.logActivity(EventActivityLogDocument.builder()
+                    .eventId(savedEvent.getId())
+                    .eventTitle(savedEvent.getTitle())
+                    .ownerUserId(userId)
+                    .actorUserId(userId)
+                    .actorName(userId)
+                    .actorRole("OWNER")
+                    .actionType("COVER_UPLOADED")
+                    .details("Cover photo uploaded")
+                    .mediaId(coverMediaId)
+                    .fileName(coverMedia.getOriginalFilename())
+                    .mediaType("IMAGE")
+                    .sizeBytes(coverMedia.getSize())
+                    .signedSizeDeltaBytes(coverMedia.getSize())
+                    .timestamp(now)
+                    .build());
         }
 
         return eventMapper.toCreateResponse(savedEvent, "Event created successfully");
@@ -265,8 +266,10 @@ public class EventServiceImpl implements IEventService, IEventInternalService {
             throw new ForbiddenOperationException("You don't have permission to view this event");
         }
 
-        if (EventVisibility.PROTECTED == event.getVisibility() && userId != null && !isOwner(event, userId)
-                && !isDocumentCollaborator(event, userId) && !isUserApproved(eventId, userId)) {
+        if (EventVisibility.PROTECTED == event.getVisibility()
+                && !isOwner(event, userId)
+                && !isDocumentCollaborator(event, userId)
+                && (!hasText(userId) || !isUserApproved(eventId, userId))) {
             return eventMapper.toResponse(
                     event,
                     AccessStatus.NO_ACCESS,
@@ -296,39 +299,50 @@ public class EventServiceImpl implements IEventService, IEventInternalService {
         validateUpdatePayload(eventDetails);
 
         String oldMediaId = existingEvent.getCoverImageId();
-        String newMediaId = null;
+        String newMediaId = eventCoverService.uploadCover(eventId, existingEvent.getTitle(), coverMedia, userId);
 
-        // Step 1: Perform network I/O OUTSIDE any database transaction
-        if (coverMedia != null && !coverMedia.isEmpty()) {
-            MediaServiceResponse uploadResponse = mediaServiceClient.uploadMedia(
-                    coverMedia,
-                    MediaDomain.EVENT_COVER,
-                    eventId,
-                    userId);
-            newMediaId = extractMediaId(uploadResponse);
-        }
-
-        // Step 2: Delegate pure database operations to transactional boundary with compensation rollback
         EventDocument updatedEvent;
         try {
             updatedEvent = executeEventUpdate(eventId, eventDetails, newMediaId);
         } catch (Exception ex) {
-            // Compensation: If database transaction fails, clean up the newly uploaded remote binary
-            if (newMediaId != null) {
-                try {
-                    mediaServiceClient.deleteMedia(newMediaId, userId);
-                    log.warn("🧹 Cleaned up newly uploaded cover media {} after database failure", newMediaId);
-                } catch (Exception cleanupError) {
-                    log.error("Failed to clean up newly uploaded media {}: {}", newMediaId, cleanupError.getMessage(), cleanupError);
-                }
-            }
+            eventCoverService.compensateCoverUpload(newMediaId, userId, true, eventId);
             throw ex;
         }
 
-        // Step 3: Clean up previous cover media OUTSIDE the transaction
         if (newMediaId != null && !newMediaId.equals(oldMediaId)) {
-            deleteOldCoverMediaIfNeeded(eventId, userId, oldMediaId, newMediaId);
+            eventCoverService.deleteOldCoverIfReplaced(eventId, userId, oldMediaId, newMediaId);
+            if (coverMedia != null) {
+                activityLogService.logActivity(EventActivityLogDocument.builder()
+                        .eventId(eventId)
+                        .eventTitle(updatedEvent.getTitle())
+                        .ownerUserId(updatedEvent.getOwnerUserId())
+                        .actorUserId(userId)
+                        .actorName(userId)
+                        .actorRole("OWNER")
+                        .actionType("COVER_UPLOADED")
+                        .details("Event cover replaced: " + coverMedia.getOriginalFilename())
+                        .mediaId(newMediaId)
+                        .fileName(coverMedia.getOriginalFilename())
+                        .mediaType("IMAGE")
+                        .sizeBytes(coverMedia.getSize())
+                        .signedSizeDeltaBytes(coverMedia.getSize())
+                        .timestamp(Instant.now())
+                        .build());
+            }
         }
+
+        // Activity log for EVENT_UPDATED
+        activityLogService.logActivity(EventActivityLogDocument.builder()
+                .eventId(eventId)
+                .eventTitle(updatedEvent.getTitle())
+                .ownerUserId(updatedEvent.getOwnerUserId())
+                .actorUserId(userId)
+                .actorName(userId)
+                .actorRole("OWNER")
+                .actionType("EVENT_UPDATED")
+                .details("Event details updated")
+                .timestamp(Instant.now())
+                .build());
 
         return eventMapper.toResponse(updatedEvent);
     }
@@ -347,8 +361,11 @@ public class EventServiceImpl implements IEventService, IEventInternalService {
     }
 
     @Override
-    public EventSettingsResponse getSettings(String eventId) {
+    public EventSettingsResponse getSettings(String eventId, String userId) {
         EventDocument event = findEventEntity(eventId);
+        if (!isOwner(event, userId) && !isDocumentCollaborator(event, userId)) {
+            throw new ForbiddenOperationException("Only event owner or collaborators can view event settings");
+        }
         return eventMapper.toSettingsResponse(event);
     }
 
@@ -436,32 +453,6 @@ public class EventServiceImpl implements IEventService, IEventInternalService {
                 .orElseThrow(() -> new ResourceNotFoundException("Event not found: " + eventId));
     }
 
-    @Override
-    public EventInternalDTO getEventById(String eventId) {
-        return eventInternalMapper.toDTO(findEventEntity(eventId));
-    }
-
-    @Override
-    public List<EventInternalDTO> getEventsByOwner(String ownerUserId) {
-        return eventRepository.findByOwnerUserId(ownerUserId).stream()
-                .map(eventInternalMapper::toDTO)
-                .toList();
-    }
-
-    @Override
-    public List<EventInternalDTO> getPublicEvents() {
-        return eventRepository.findByVisibility(EventVisibility.PUBLIC).stream()
-                .map(eventInternalMapper::toDTO)
-                .toList();
-    }
-
-    @Override
-    public List<EventInternalDTO> getProtectedEvents() {
-        return eventRepository.findByVisibility(EventVisibility.PROTECTED).stream()
-                .map(eventInternalMapper::toDTO)
-                .toList();
-    }
-
     @Transactional
     protected EventDocument executeEventUpdate(
             String eventId,
@@ -512,39 +503,8 @@ public class EventServiceImpl implements IEventService, IEventInternalService {
     @Transactional
     protected void executeDatabaseDeletions(String eventId, List<EventMediaApprovalDocument> approvals) {
         eventMediaApprovalRepository.deleteAll(approvals);
-        List<EventMediaDocument> mediaList = eventMediaRepository.findByEventId(eventId);
-        eventMediaRepository.deleteAll(mediaList);
         eventAccessRequestRepository.deleteAll(eventAccessRequestRepository.findByEventId(eventId));
         eventRepository.deleteById(eventId);
-    }
-
-    private void deleteOldCoverMediaIfNeeded(String eventId, String userId, String oldMediaId, String newMediaId) {
-        if (oldMediaId == null || oldMediaId.isBlank() || oldMediaId.equals(newMediaId)) {
-            return;
-        }
-
-        try {
-            mediaServiceClient.deleteMedia(oldMediaId, userId);
-        } catch (Exception deleteError) {
-            log.error(
-                    "Failed to delete old cover media {} for event {}: {}",
-                    oldMediaId,
-                    eventId,
-                    deleteError.getMessage(),
-                    deleteError);
-
-            try {
-                orphanedMediaLogRepository.save(OrphanedMediaLogDocument.builder()
-                        .eventId(eventId)
-                        .oldMediaId(oldMediaId)
-                        .userId(userId)
-                        .errorMessage(deleteError.getMessage())
-                        .createdAt(Instant.now())
-                        .build());
-            } catch (Exception orphanLogError) {
-                log.error("Failed to persist orphaned media log for {}: {}", oldMediaId, orphanLogError.getMessage(), orphanLogError);
-            }
-        }
     }
 
     private void validateCreatePayload(EventRequest request) {
@@ -571,13 +531,6 @@ public class EventServiceImpl implements IEventService, IEventInternalService {
         }
     }
 
-    private String extractMediaId(MediaServiceResponse uploadResponse) {
-        if (uploadResponse == null || uploadResponse.resolvedMediaId() == null || uploadResponse.resolvedMediaId().isBlank()) {
-            throw new DomainValidationException("Media upload did not return a media ID");
-        }
-        return uploadResponse.resolvedMediaId();
-    }
-
     private Instant parseEventDate(String eventDateStr, boolean allowFallbackToNow) {
         if (eventDateStr == null || eventDateStr.trim().isEmpty()) {
             if (allowFallbackToNow) {
@@ -586,21 +539,32 @@ public class EventServiceImpl implements IEventService, IEventInternalService {
             throw new DomainValidationException("Event date is required");
         }
 
-        String normalized = eventDateStr.trim().replace(" ", "T");
+        String trimmed = eventDateStr.trim();
+        // 1. Primary format: Date-only (YYYY-MM-DD) from <input type="date">
+        try {
+            return LocalDate.parse(trimmed).atStartOfDay(ZoneId.of("UTC")).toInstant();
+        } catch (Exception ignored) {
+        }
+
+        // 2. Fallbacks for ISO Instant or datetime strings
+        String normalized = trimmed.replace(" ", "T");
         try {
             return Instant.parse(normalized);
         } catch (Exception ignored) {
         }
 
         try {
-            LocalDateTime ldt = LocalDateTime.parse(normalized);
-            return ldt.atZone(ZoneId.of("UTC")).toInstant();
+            return LocalDateTime.parse(normalized).atZone(ZoneId.of("UTC")).toInstant();
         } catch (Exception ignored) {
         }
 
         try {
-            LocalDate date = LocalDate.parse(normalized);
-            return date.atStartOfDay(ZoneId.of("UTC")).toInstant();
+            return ZonedDateTime.parse(normalized).toInstant();
+        } catch (Exception ignored) {
+        }
+
+        try {
+            return OffsetDateTime.parse(normalized).toInstant();
         } catch (Exception ignored) {
         }
 
@@ -608,7 +572,7 @@ public class EventServiceImpl implements IEventService, IEventInternalService {
             log.warn("Failed to parse event date: {}, using current time", eventDateStr);
             return Instant.now();
         }
-        throw new DomainValidationException("Invalid event date format");
+        throw new DomainValidationException("Invalid event date format: " + eventDateStr);
     }
 
     private boolean isUserApproved(String eventId, String requesterUserId) {

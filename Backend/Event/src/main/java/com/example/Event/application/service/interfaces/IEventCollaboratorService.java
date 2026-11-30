@@ -9,7 +9,7 @@ import com.example.Event.api.dto.response.MessageResponse;
 public interface IEventCollaboratorService {
     CollaboratorMutationResponse addCollaborator(String eventId, AddCollaboratorRequest request, String userId);
 
-    CollaboratorsResponse getCollaborators(String eventId);
+    CollaboratorsResponse getCollaborators(String eventId, String requesterUserId);
 
     MessageResponse removeCollaborator(String eventId, String collaboratorUserId, String userId);
 

@@ -19,9 +19,9 @@ public class AsyncConfig {
     @Bean(name = {"billingTaskExecutor", "taskExecutor"})
     public Executor billingTaskExecutor() {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-        executor.setCorePoolSize(5);
-        executor.setMaxPoolSize(20);
-        executor.setQueueCapacity(200);
+        executor.setCorePoolSize(10);
+        executor.setMaxPoolSize(30);
+        executor.setQueueCapacity(300);
         executor.setThreadNamePrefix("billing-async-");
         executor.initialize();
         return executor;

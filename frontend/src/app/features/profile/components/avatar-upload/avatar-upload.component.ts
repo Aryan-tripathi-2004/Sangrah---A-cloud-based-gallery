@@ -1,5 +1,6 @@
-import { Component, ChangeDetectionStrategy, input, output, signal, effect } from '@angular/core';
+import { Component, ChangeDetectionStrategy, input, output, signal, effect, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { UserAvatarComponent } from '../../../../shared/components/user-avatar/user-avatar.component';
 
 @Component({
   selector: 'app-avatar-upload',
@@ -16,6 +17,7 @@ export class AvatarUploadComponent {
   fileSelected = output<File>();
 
   hasLoadError = signal<boolean>(false);
+  readonly initials = computed(() => UserAvatarComponent.computeInitials(this.displayName()));
 
   constructor() {
     effect(() => {

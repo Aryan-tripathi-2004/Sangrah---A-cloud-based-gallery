@@ -1,0 +1,51 @@
+<dialog
+  #dialogEl
+  closedby="any"
+  aria-labelledby="how-billing-works-title"
+  (close)="onDialogClose()"
+  class="m-auto bg-transparent p-4 max-w-lg w-full backdrop:bg-black/40 backdrop:backdrop-blur-xs">
+  <div class="bg-white rounded-2xl border border-zinc-200 shadow-xl w-full p-6 space-y-4">
+    <div class="flex items-center justify-between border-b border-zinc-100 pb-3">
+      <h1 id="how-billing-works-title" class="text-base font-bold text-zinc-900 flex items-center gap-2">
+        <span aria-hidden="true">☁</span>
+        <span>How Sangrah Storage Billing Works</span>
+      </h1>
+      <form method="dialog">
+        <button
+          type="submit"
+          value="close"
+          aria-label="Close billing explanation"
+          class="text-zinc-400 hover:text-zinc-700 transition cursor-pointer p-1">
+          ✕
+        </button>
+      </form>
+    </div>
+
+    <div class="space-y-3 text-xs text-zinc-600 leading-relaxed">
+      <div class="p-3 bg-zinc-50 rounded-xl border border-zinc-200/80 space-y-1">
+        <div class="font-bold text-zinc-900">{{ formattedDailyRate() }} ({{ formattedMonthlyRate() }}) Pay-As-You-Go Rate</div>
+        <p>You are only charged for the exact gigabyte-days your files occupy, prorated to the second. No hidden base tiers or fixed monthly fees.</p>
+      </div>
+
+      <div class="space-y-2">
+        <div class="font-bold text-zinc-900">Key Platform Policies:</div>
+        <ul class="list-disc pl-5 space-y-1 text-zinc-600">
+          <li><strong class="text-zinc-900">Strict 3 Storage Categories:</strong> Platform storage is divided into <em>Gallery</em>, <em>Events</em>, and <em>Profile Pictures</em>.</li>
+          <li><strong class="text-zinc-900">Event Covers are Inside Events:</strong> Event covers are never counted twice or as a separate storage silo. They are classified as <code>EVENT_COVER</code> within Events.</li>
+          <li><strong class="text-zinc-900">Recycle Bin &amp; 11:55 PM Daily Purge:</strong> Soft-deleted files move to the Recycle Bin. You can restore or permanently delete them until 11:55 PM nightly, when the physical cleanup runs.</li>
+          <li><strong class="text-zinc-900">Prorated Second-by-Second:</strong> Files deleted before 11:55 PM stop accruing storage cost the second they are soft-deleted.</li>
+        </ul>
+      </div>
+    </div>
+
+    <form method="dialog" class="pt-2 border-t border-zinc-100 flex justify-end">
+      <button
+        type="submit"
+        value="confirm"
+        autofocus
+        class="px-4 py-2 bg-zinc-900 text-white rounded-xl text-xs font-semibold hover:bg-zinc-800 transition cursor-pointer">
+        Got It
+      </button>
+    </form>
+  </div>
+</dialog>

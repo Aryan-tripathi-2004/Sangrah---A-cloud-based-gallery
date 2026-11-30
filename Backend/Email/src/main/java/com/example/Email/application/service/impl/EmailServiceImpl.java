@@ -18,7 +18,14 @@ import org.thymeleaf.TemplateEngine;
 import org.thymeleaf.context.Context;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.time.DateTimeException;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -31,6 +38,9 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class EmailServiceImpl implements IEmailService {
+
+    private static final DateTimeFormatter DISPLAY_DATE_FORMATTER =
+            DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a z", Locale.ENGLISH);
 
     private final TemplateEngine templateEngine;
     private final EmailLogRepository emailLogRepository;
@@ -48,15 +58,33 @@ public class EmailServiceImpl implements IEmailService {
     @Value("${app.email.support}")
     private String supportEmail;
 
+    @Value("${app.email.currency-symbol:₹}")
+    private String defaultCurrencySymbol;
+
+    @Value("${app.email.timezone:Asia/Kolkata}")
+    private String displayTimeZone;
+
     @Override
     public EmailSendResponse dispatchEmail(EmailSendRequest request) {
         return switch (request.emailType()) {
             case INVOICE_PAID -> sendInvoicePaidEmail(
-                    request.invoiceId(), request.userId(), request.userEmail(), request.amount(), request.pdfContent());
+                    request.invoiceId(),
+                    request.userEmail(),
+                    request.amount(),
+                    request.pdfContent(),
+                    request.currencySymbol(),
+                    request.paidAt());
             case INVOICE_CREATED -> sendInvoiceCreatedEmail(
-                    request.invoiceId(), request.userId(), request.userEmail(), request.amount(), "Invoice Due");
+                    request.invoiceId(),
+                    request.userEmail(),
+                    request.amount(),
+                    "Invoice Due",
+                    request.currencySymbol());
             case PAYMENT_FAILED -> sendPaymentFailedEmail(
-                    request.invoiceId(), request.userId(), request.userEmail(), "Payment processing failed");
+                    request.invoiceId(),
+                    request.userId(),
+                    request.userEmail(),
+                    request.body());
             default -> sendNotificationEmail(
                     request.userEmail(), request.emailType(), request.subject(), request.body());
         };
@@ -70,43 +98,45 @@ public class EmailServiceImpl implements IEmailService {
             BigDecimal amount,
             byte[] pdfContent
     ) {
+        return sendInvoicePaidEmail(invoiceId, userEmail, amount, pdfContent, null, null);
+    }
+
+    private EmailSendResponse sendInvoicePaidEmail(
+            String invoiceId,
+            String userEmail,
+            BigDecimal amount,
+            byte[] pdfContent,
+            String currencySymbol,
+            String paidAt
+    ) {
         log.info("📧 [EMAIL SERVICE] Sending payment confirmation email to: {}", userEmail);
 
         try {
+            String formattedPaidDate = formatTimestamp(paidAt);
             Map<String, Object> variables = new HashMap<>();
-            variables.put("invoiceId", invoiceId);
-            variables.put("amount", amount != null ? String.format(Locale.US, "$%.2f", amount) : "$0.00");
-            variables.put("paymentDate", Instant.now().toString());
+            variables.put("invoiceId", safeText(invoiceId, "N/A"));
+            variables.put("amount", formatAmount(amount, currencySymbol));
+            variables.put("paidDate", formattedPaidDate);
+            variables.put("paymentDate", formattedPaidDate);
+            variables.put("downloadLink", buildBillingActionUrl(invoiceId));
+            variables.put("supportEmail", supportEmail);
 
-            String htmlContent = renderTemplate("payment-success", variables);
-            String emailLogId = UUID.randomUUID().toString();
-            String subject = "Payment Confirmation - Invoice " + invoiceId;
-            String attachmentFilename = "invoice-" + invoiceId + ".pdf";
+            String subject = "Payment Confirmation - Invoice " + safeText(invoiceId, "");
+            String attachmentFilename = (invoiceId != null && !invoiceId.isBlank())
+                    ? "invoice-" + invoiceId.trim() + ".pdf"
+                    : "invoice.pdf";
 
-            logEmailDelivery(emailLogId, userEmail, EmailType.INVOICE_PAID, EmailStatus.PENDING, invoiceId,
-                    subject, htmlContent, attachmentFilename, pdfContent);
-
-            asyncEmailSender.sendEmailWithAttachmentAsync(
-                    emailLogId,
-                    emailFrom,
-                    emailFromName,
+            return queueTemplatedEmail(
+                    EmailType.INVOICE_PAID,
                     userEmail,
-                    subject,
-                    htmlContent,
+                    invoiceId,
+                    subject.trim(),
+                    "payment-success",
+                    variables,
                     attachmentFilename,
-                    pdfContent
+                    pdfContent,
+                    "Payment confirmation email queued for delivery to: " + userEmail
             );
-
-            log.info("✅ [EMAIL SERVICE] Payment confirmation email offloaded for background delivery: {}", emailLogId);
-
-            return new EmailSendResponse(
-                    EmailStatus.PENDING,
-                    emailLogId,
-                    Instant.now(),
-                    "Payment confirmation email queued for delivery to: " + userEmail,
-                    null
-            );
-
         } catch (Exception e) {
             throw new EmailProcessingException("Failed to send invoice-paid email", e);
         }
@@ -120,40 +150,38 @@ public class EmailServiceImpl implements IEmailService {
             BigDecimal amount,
             String dueDate
     ) {
+        return sendInvoiceCreatedEmail(invoiceId, userEmail, amount, dueDate, null);
+    }
+
+    private EmailSendResponse sendInvoiceCreatedEmail(
+            String invoiceId,
+            String userEmail,
+            BigDecimal amount,
+            String dueDate,
+            String currencySymbol
+    ) {
         log.info("📧 [EMAIL SERVICE] Sending invoice-created email to: {}", userEmail);
 
         try {
             Map<String, Object> variables = new HashMap<>();
-            variables.put("invoiceId", invoiceId);
-            variables.put("amount", amount != null ? String.format(Locale.US, "$%.2f", amount) : "$0.00");
-            variables.put("dueDate", dueDate);
-            variables.put("payLink", frontendUrl + "/invoices/" + invoiceId + "/pay");
+            variables.put("invoiceId", safeText(invoiceId, "N/A"));
+            variables.put("amount", formatAmount(amount, currencySymbol));
+            variables.put("dueDate", safeText(dueDate, "Due on Receipt"));
+            variables.put("payLink", buildBillingActionUrl(invoiceId));
+            variables.put("supportEmail", supportEmail);
 
-            String htmlContent = renderTemplate("invoice-created", variables);
-            String emailLogId = UUID.randomUUID().toString();
-            String subject = "Invoice " + invoiceId + " - Payment Due";
-            logEmailDelivery(emailLogId, userEmail, EmailType.INVOICE_CREATED, EmailStatus.PENDING, invoiceId,
-                    subject, htmlContent, null, null);
-
-            asyncEmailSender.sendHtmlEmailAsync(
-                    emailLogId,
-                    emailFrom,
-                    emailFromName,
+            String subject = "Invoice " + safeText(invoiceId, "") + " - Payment Due";
+            return queueTemplatedEmail(
+                    EmailType.INVOICE_CREATED,
                     userEmail,
-                    subject,
-                    htmlContent
+                    invoiceId,
+                    subject.trim(),
+                    "invoice-created",
+                    variables,
+                    null,
+                    null,
+                    "Invoice created email queued for delivery"
             );
-
-            log.info("✅ [EMAIL SERVICE] Invoice-created email offloaded for background delivery: {}", emailLogId);
-
-            return new EmailSendResponse(
-                    EmailStatus.PENDING,
-                    emailLogId,
-                    Instant.now(),
-                    "Invoice created email queued for delivery",
-                    null
-            );
-
         } catch (Exception e) {
             throw new EmailProcessingException("Failed to send invoice-created email", e);
         }
@@ -170,35 +198,23 @@ public class EmailServiceImpl implements IEmailService {
 
         try {
             Map<String, Object> variables = new HashMap<>();
-            variables.put("invoiceId", invoiceId);
-            variables.put("failureReason", failureReason != null ? failureReason : "Card declined");
-            variables.put("retryLink", frontendUrl + "/invoices/" + invoiceId + "/pay");
+            variables.put("invoiceId", safeText(invoiceId, "N/A"));
+            variables.put("failureReason", safeText(failureReason, "Payment processing failed"));
+            variables.put("retryLink", buildBillingActionUrl(invoiceId));
+            variables.put("supportEmail", supportEmail);
 
-            String htmlContent = renderTemplate("payment-failed", variables);
-            String emailLogId = UUID.randomUUID().toString();
-            String subject = "Payment Failed - Invoice " + invoiceId;
-            logEmailDelivery(emailLogId, userEmail, EmailType.PAYMENT_FAILED, EmailStatus.PENDING, invoiceId,
-                    subject, htmlContent, null, null);
-
-            asyncEmailSender.sendHtmlEmailAsync(
-                    emailLogId,
-                    emailFrom,
-                    emailFromName,
+            String subject = "Payment Failed - Invoice " + safeText(invoiceId, "");
+            return queueTemplatedEmail(
+                    EmailType.PAYMENT_FAILED,
                     userEmail,
-                    subject,
-                    htmlContent
+                    invoiceId,
+                    subject.trim(),
+                    "payment-failed",
+                    variables,
+                    null,
+                    null,
+                    "Payment failed notification queued for delivery"
             );
-
-            log.info("✅ [EMAIL SERVICE] Payment-failed email offloaded for background delivery: {}", emailLogId);
-
-            return new EmailSendResponse(
-                    EmailStatus.PENDING,
-                    emailLogId,
-                    Instant.now(),
-                    "Payment failed notification queued for delivery",
-                    null
-            );
-
         } catch (Exception e) {
             throw new EmailProcessingException("Failed to send payment-failed email", e);
         }
@@ -211,19 +227,69 @@ public class EmailServiceImpl implements IEmailService {
             String subject,
             String messageBody
     ) {
-        log.info("📧 [EMAIL SERVICE] Sending notification email to: {} | type: {}", userEmail, notificationType.name());
+        EmailType resolvedType = notificationType != null ? notificationType : EmailType.NOTIFICATION;
+        log.info("📧 [EMAIL SERVICE] Sending notification email to: {} | type: {}", userEmail, resolvedType.name());
 
         try {
-            String emailLogId = UUID.randomUUID().toString();
-
+            String resolvedSubject = safeText(subject, "Notification from Sangrah");
             Map<String, Object> variables = new HashMap<>();
-            variables.put("subject", subject);
-            variables.put("messageBody", messageBody);
+            variables.put("subject", resolvedSubject);
+            variables.put("messageBody", messageBody != null ? messageBody : "");
 
-            String htmlContent = renderTemplate("generic-notification", variables);
-            logEmailDelivery(emailLogId, userEmail, notificationType, EmailStatus.PENDING, null,
-                    subject, htmlContent, null, null);
+            return queueTemplatedEmail(
+                    resolvedType,
+                    userEmail,
+                    null,
+                    resolvedSubject,
+                    "generic-notification",
+                    variables,
+                    null,
+                    null,
+                    "Notification email queued for delivery to: " + userEmail
+            );
+        } catch (Exception e) {
+            throw new EmailProcessingException("Failed to send notification email", e);
+        }
+    }
 
+    private EmailSendResponse queueTemplatedEmail(
+            EmailType emailType,
+            String userEmail,
+            String invoiceId,
+            String subject,
+            String templateName,
+            Map<String, Object> variables,
+            String attachmentFilename,
+            byte[] attachmentBytes,
+            String queuedMessage
+    ) {
+        String emailLogId = UUID.randomUUID().toString();
+        String htmlContent = renderTemplate(templateName, variables);
+
+        logEmailDelivery(
+                emailLogId,
+                userEmail,
+                emailType,
+                EmailStatus.PENDING,
+                invoiceId,
+                subject,
+                htmlContent,
+                attachmentFilename,
+                attachmentBytes
+        );
+
+        if (attachmentBytes != null && attachmentBytes.length > 0) {
+            asyncEmailSender.sendEmailWithAttachmentAsync(
+                    emailLogId,
+                    emailFrom,
+                    emailFromName,
+                    userEmail,
+                    subject,
+                    htmlContent,
+                    attachmentFilename,
+                    attachmentBytes
+            );
+        } else {
             asyncEmailSender.sendHtmlEmailAsync(
                     emailLogId,
                     emailFrom,
@@ -232,20 +298,61 @@ public class EmailServiceImpl implements IEmailService {
                     subject,
                     htmlContent
             );
-
-            log.info("✅ [EMAIL SERVICE] Notification email offloaded for background delivery: {}", emailLogId);
-
-            return new EmailSendResponse(
-                    EmailStatus.PENDING,
-                    emailLogId,
-                    Instant.now(),
-                    "Notification email queued for delivery to: " + userEmail,
-                    null
-            );
-
-        } catch (Exception e) {
-            throw new EmailProcessingException("Failed to send notification email", e);
         }
+
+        log.info("✅ [EMAIL SERVICE] {} email offloaded for background delivery: {}", emailType, emailLogId);
+
+        return new EmailSendResponse(
+                EmailStatus.PENDING,
+                emailLogId,
+                Instant.now(),
+                queuedMessage,
+                null
+        );
+    }
+
+    private String formatAmount(BigDecimal amount, String requestedCurrencySymbol) {
+        String rawSymbol = (requestedCurrencySymbol != null && !requestedCurrencySymbol.isBlank())
+                ? requestedCurrencySymbol.trim()
+                : (defaultCurrencySymbol != null && !defaultCurrencySymbol.isBlank() ? defaultCurrencySymbol.trim() : "₹");
+        String symbol = switch (rawSymbol.toUpperCase(Locale.ROOT)) {
+            case "INR" -> "₹";
+            case "USD" -> "$";
+            default -> rawSymbol;
+        };
+        BigDecimal safeAmount = (amount != null ? amount : BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+        return symbol + safeAmount.toPlainString();
+    }
+
+    private String formatTimestamp(String rawTimestamp) {
+        Instant instant = Instant.now();
+        if (rawTimestamp != null && !rawTimestamp.isBlank()) {
+            try {
+                instant = Instant.parse(rawTimestamp.trim());
+            } catch (DateTimeParseException ex) {
+                return rawTimestamp.trim();
+            }
+        }
+        ZoneId zone;
+        try {
+            zone = ZoneId.of(displayTimeZone != null && !displayTimeZone.isBlank() ? displayTimeZone.trim() : "Asia/Kolkata");
+        } catch (DateTimeException ex) {
+            zone = ZoneId.of("UTC");
+        }
+        return DISPLAY_DATE_FORMATTER.withZone(zone).format(instant);
+    }
+
+    private String buildBillingActionUrl(String invoiceId) {
+        String base = (frontendUrl != null && !frontendUrl.isBlank()) ? frontendUrl.trim() : "http://localhost:4200";
+        base = base.replaceAll("/+$", "");
+        if (invoiceId != null && !invoiceId.isBlank()) {
+            return base + "/billing?invoiceId=" + URLEncoder.encode(invoiceId.trim(), StandardCharsets.UTF_8);
+        }
+        return base + "/billing";
+    }
+
+    private static String safeText(String value, String fallback) {
+        return (value != null && !value.isBlank()) ? value.trim() : fallback;
     }
 
     @Override
