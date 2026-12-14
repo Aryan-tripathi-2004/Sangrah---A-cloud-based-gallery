@@ -36,12 +36,22 @@ public interface EventAccessMapper {
     @Mapping(target = "totalElements", expression = "java(requests != null ? (long) requests.size() : 0L)")
     @Mapping(target = "totalPages", constant = "1")
     @Mapping(target = "hasMore", constant = "false")
+    @Mapping(target = "pendingCount", constant = "0L")
+    @Mapping(target = "approvedCount", constant = "0L")
     AccessRequestsResponse toRequestsResponse(String eventId, List<AccessRequestResponse> requests);
 
     default AccessRequestsResponse toRequestsResponse(
             String eventId, List<AccessRequestResponse> requests,
             int page, int size, long totalElements, int totalPages, boolean hasMore) {
-        return new AccessRequestsResponse(eventId, requests, page, size, totalElements, totalPages, hasMore);
+        return new AccessRequestsResponse(eventId, requests, page, size, totalElements, totalPages, hasMore, 0L, 0L);
+    }
+
+    default AccessRequestsResponse toRequestsResponse(
+            String eventId, List<AccessRequestResponse> requests,
+            int page, int size, long totalElements, int totalPages, boolean hasMore,
+            long pendingCount, long approvedCount) {
+        return new AccessRequestsResponse(
+                eventId, requests, page, size, totalElements, totalPages, hasMore, pendingCount, approvedCount);
     }
 
     @Mapping(target = "status", source = "document.status")

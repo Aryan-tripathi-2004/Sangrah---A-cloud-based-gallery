@@ -64,9 +64,19 @@ public class BillingSettingsServiceImpl implements IBillingSettingsService {
 
         // Tab 5: Cost Controls (autoDeletionEnabled defaults to false)
         if (request.monthlySpendLimitEnabled() != null) doc.setMonthlySpendLimitEnabled(request.monthlySpendLimitEnabled());
-        if (request.monthlySpendLimit() != null) doc.setMonthlySpendLimit(request.monthlySpendLimit());
+        if (request.monthlySpendLimit() != null) {
+            if (request.monthlySpendLimit().signum() <= 0) {
+                throw new IllegalArgumentException("Monthly spend limit must be greater than zero");
+            }
+            doc.setMonthlySpendLimit(request.monthlySpendLimit());
+        }
         if (request.storageLimitEnabled() != null) doc.setStorageLimitEnabled(request.storageLimitEnabled());
-        if (request.storageLimitBytes() != null) doc.setStorageLimitBytes(request.storageLimitBytes());
+        if (request.storageLimitBytes() != null) {
+            if (request.storageLimitBytes() <= 0) {
+                throw new IllegalArgumentException("Storage guardrail limit must be greater than zero");
+            }
+            doc.setStorageLimitBytes(request.storageLimitBytes());
+        }
         if (request.actionOnLimit() != null) doc.setActionOnLimit(request.actionOnLimit());
         if (request.autoDeletionEnabled() != null) doc.setAutoDeletionEnabled(request.autoDeletionEnabled());
         if (request.excludeEventCovers() != null) doc.setExcludeEventCovers(request.excludeEventCovers());

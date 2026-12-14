@@ -1,250 +1,704 @@
 <app-layout>
-  <div class="space-y-8">
-    <!-- Back Button -->
-    <a routerLink="/event" class="inline-flex items-center gap-2 text-blue-400 hover:text-blue-300 transition">
-      &larr; Back to Events
-    </a>
-
-    <!-- Event Header -->
-    @if (event(); as currentEvent) {
-      @if (!isLoading()) {
-        <div class="relative overflow-hidden border border-blue-500/30 rounded-2xl p-8">
-          <!-- Cover Image -->
-          @if (currentEvent.coverImageId) {
-            <img
-              [src]="getCoverImageUrl(currentEvent.coverImageId)"
-              alt="Event cover"
-              class="absolute inset-0 w-full h-full object-cover"
-              />
+  <div class="w-full space-y-6">
+    @if (isLoading()) {
+      <div class="space-y-4">
+        <div class="h-56 animate-pulse rounded-2xl bg-slate-200"></div>
+        <div class="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          @for (s of [1, 2, 3, 4]; track s) {
+            <div class="h-36 animate-pulse rounded-xl bg-slate-200/80"></div>
           }
-          <!-- Dark Overlay -->
-          <div class="absolute inset-0 bg-gradient-to-r from-black/80 via-slate-900/70 to-purple-900/60"></div>
-          <!-- Content -->
-          <div class="relative z-10">
-            <div class="flex items-start justify-between mb-6">
-              <div>
-                <h1 class="text-4xl font-bold mb-2">{{ currentEvent.title }}</h1>
-                <p class="text-slate-300">{{ currentEvent.description }}</p>
-              </div>
-              <div class="text-right space-y-3">
-                <span
-                  class="px-3 py-1 rounded-full text-sm font-semibold block"
-                  [ngClass]="{
-                    'bg-green-500/20 text-green-400': currentEvent.visibility === 'PUBLIC',
-                    'bg-yellow-500/20 text-yellow-400': currentEvent.visibility === 'PROTECTED',
-                    'bg-red-500/20 text-red-400': currentEvent.visibility === 'PRIVATE'
-                  }"
+        </div>
+      </div>
+    } @else if (errorState() === 'private-denied') {
+      <div class="mx-auto max-w-lg py-12">
+        <app-ui-empty-state
+          title="Private Event Access Required"
+          description="You don't have access to this private event. Only invited collaborators and the owner can view it."
+          actionLabel="Back to Events"
+          (action)="navigateToEvents()"
+        >
+          <svg icon class="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+          </svg>
+        </app-ui-empty-state>
+      </div>
+    } @else if (errorState() === 'not-found') {
+      <div class="mx-auto max-w-lg py-12">
+        <app-ui-empty-state
+          title="Event Not Found"
+          description="This event may have been deleted or the link is no longer valid."
+          actionLabel="Browse Events"
+          (action)="navigateToEvents()"
+        >
+          <svg icon class="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
+          </svg>
+        </app-ui-empty-state>
+      </div>
+    } @else if (errorState() === 'error') {
+      <div class="rounded-2xl border border-red-200 bg-red-50 p-6 text-center">
+        <p class="text-sm font-semibold text-red-700">{{ errorMessage() }}</p>
+        <button
+          type="button"
+          (click)="loadEvent()"
+          class="mt-3 cursor-pointer rounded-xl bg-[#0f172a] px-4 py-2 text-xs font-semibold text-white"
+        >
+          Retry
+        </button>
+      </div>
+    } @else if (event(); as ev) {
+      <!-- Soft-deleted banner -->
+      @if (ev.deletedAt) {
+        <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-3.5 text-sm">
+          <div>
+            <p class="font-semibold text-amber-900">This event is in Deleted Events</p>
+            <p class="text-xs text-amber-800">Deleted events and their media purge permanently at 11:55 PM IST.</p>
+          </div>
+          @if (isEventOwner()) {
+            <button
+              type="button"
+              (click)="restoreDeletedEvent()"
+              class="cursor-pointer rounded-xl bg-[#0f172a] px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+            >
+              Restore Event
+            </button>
+          }
+        </div>
+      }
+
+      @if (!settingsMode()) {
+        <!-- 4C Event Hero Banner -->
+        <section class="relative overflow-hidden rounded-2xl border border-[#e2e8f0] bg-[#0f172a] p-6 text-white shadow-sm sm:p-8">
+          @if (!coverLoadError() && getCoverUrl(ev.coverImageId); as coverUrl) {
+            <img [src]="coverUrl" [alt]="ev.title" (error)="coverLoadError.set(true)" class="absolute inset-0 h-full w-full object-cover opacity-55" />
+          }
+          <div class="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/35"></div>
+
+          <div class="relative z-10 flex flex-col justify-between gap-8 min-h-[175px]">
+            <!-- Top Actions Bar -->
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <a
+                routerLink="/events"
+                aria-label="Back to events"
+                class="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/95 text-[#0f172a] shadow-xs transition hover:bg-white"
+              >
+                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
+                </svg>
+              </a>
+
+              <div class="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  (click)="shareModalOpen.set(true)"
+                  class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-white/95 px-3.5 py-2 text-xs font-semibold text-[#0f172a] shadow-xs transition hover:bg-white"
+                >
+                  <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M7.217 10.907a2.25 2.25 0 100 2.186m0-2.186c.18.324.283.696.283 1.093s-.103.77-.283 1.093m0-2.186l9.566-5.314m-9.566 7.5l9.566 5.314m0 0a2.25 2.25 0 103.935 2.186 2.25 2.25 0 00-3.935-2.186zm0-12.814a2.25 2.25 0 103.933-2.185 2.25 2.25 0 00-3.933 2.185z" />
+                  </svg>
+                  Share
+                </button>
+
+                <button
+                  type="button"
+                  (click)="qrModalOpen.set(true)"
+                  class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-white/95 px-3.5 py-2 text-xs font-semibold text-[#0f172a] shadow-xs transition hover:bg-white"
+                >
+                  QR Code
+                </button>
+
+                @if (canUploadToEvent()) {
+                  <button
+                    type="button"
+                    (click)="uploadModalOpen.set(true)"
+                    class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#0f172a] border border-white/25 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-slate-800"
                   >
-                  {{ currentEvent.visibility }}
-                </span>
-                @if (isEventOwner() || canEditEventDetails()) {
-                  <div class="flex gap-2">
-                    <button
-                      (click)="openEditEventModal()"
-                      class="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg font-semibold transition text-sm"
-                      >
-                      Edit Event
-                    </button>
-                    @if (isEventOwner()) {
-                      <button
-                        (click)="openDeleteModal()"
-                        class="px-4 py-2 bg-red-600 hover:bg-red-700 rounded-lg font-semibold transition text-sm"
-                        >
-                        Delete Event
-                      </button>
-                    }
-                  </div>
+                    + Upload
+                  </button>
+                }
+
+                @if (canManageSettings()) {
+                  <button
+                    type="button"
+                    (click)="openSettings('general')"
+                    class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-white/95 px-3.5 py-2 text-xs font-semibold text-[#0f172a] shadow-xs transition hover:bg-white"
+                  >
+                    Settings
+                  </button>
                 }
               </div>
             </div>
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div>
-                <p class="text-slate-400 text-sm">Event Date</p>
-                <p class="text-lg font-semibold">{{ currentEvent.eventDate | date:'MMM d, y' }}</p>
+
+            <!-- Title & Meta -->
+            <div class="space-y-2">
+              <div class="flex flex-wrap items-center gap-2.5">
+                <h1 class="text-2xl font-bold tracking-tight text-white sm:text-3xl">{{ ev.title }}</h1>
+                <span class="rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] font-semibold text-[#0f172a]">
+                  {{ ev.visibility === 'PUBLIC' ? 'Public' : ev.visibility === 'PROTECTED' ? 'Protected' : 'Private' }}
+                </span>
               </div>
-              <div>
-                <p class="text-slate-400 text-sm">Status</p>
-                <p class="text-lg font-semibold capitalize">{{ currentEvent.status || 'Active' }}</p>
-              </div>
-              <div>
-                <p class="text-slate-400 text-sm">Created</p>
-                <p class="text-lg font-semibold">{{ currentEvent.createdAt | date:'MMM d, y' }}</p>
+
+              @if (ev.description) {
+                <p class="max-w-2xl text-sm text-slate-200">{{ ev.description }}</p>
+              }
+
+              <div class="flex flex-wrap items-center gap-x-5 gap-y-1.5 pt-1 text-xs text-slate-200">
+                <span>
+                  Created by
+                  <strong class="font-semibold text-white">
+                    {{ ev.ownerDisplayName || (ev.ownerUsername ? '@' + ev.ownerUsername : 'Host') }}
+                  </strong>
+                  @if (ev.eventDate) {
+                    &middot; Event on {{ ev.eventDate | date:'MMM d, y' }}
+                  }
+                </span>
+                <span>{{ approvedMediaCount() }} media</span>
+                @if (ev.moderationEnabled) {
+                  <span class="rounded-full border border-white/20 bg-white/10 px-2 py-0.5 text-[11px]">Moderation enabled</span>
+                }
               </div>
             </div>
-            <div class="mt-6 flex items-center gap-2">
-              @if (currentEvent.moderationEnabled) {
-                <span class="px-3 py-1 bg-yellow-500/20 border border-yellow-500/30 rounded-full text-xs font-semibold text-yellow-400">
-                  Moderation Enabled
-                </span>
+          </div>
+        </section>
+
+        <!-- Protected unapproved viewer -->
+        @if (requiresApproval()) {
+          <app-event-access-request
+            [eventId]="eventId()"
+            [event]="ev"
+            (requestSubmitted)="loadEvent()"
+            (requestWithdrawn)="loadEvent()"
+          ></app-event-access-request>
+        } @else {
+          <!-- 4C Workspace Tabs -->
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#e2e8f0]">
+            <nav class="flex gap-1 overflow-x-auto" aria-label="Event workspace sections">
+              <button
+                type="button"
+                (click)="switchTab('media')"
+                class="cursor-pointer whitespace-nowrap border-b-2 px-4 py-3 text-sm font-medium transition"
+                [class.border-[#0f172a]]="currentTab() === 'media'"
+                [class.text-[#0f172a]]="currentTab() === 'media'"
+                [class.border-transparent]="currentTab() !== 'media'"
+                [class.text-[#64748b]]="currentTab() !== 'media'"
+              >
+                Media
+              </button>
+
+              @if (isEventOwner() || isCollaborator() || ev.accessStatus === 'approved') {
+                <button
+                  type="button"
+                  (click)="switchTab('people')"
+                  class="cursor-pointer whitespace-nowrap border-b-2 px-4 py-3 text-sm font-medium transition"
+                  [class.border-[#0f172a]]="currentTab() === 'people'"
+                  [class.text-[#0f172a]]="currentTab() === 'people'"
+                  [class.border-transparent]="currentTab() !== 'people'"
+                  [class.text-[#64748b]]="currentTab() !== 'people'"
+                >
+                  People
+                </button>
               }
-              @if (!currentEvent.moderationEnabled) {
-                <span class="px-3 py-1 bg-green-500/20 border border-green-500/30 rounded-full text-xs font-semibold text-green-400">
-                  Auto-approved uploads
-                </span>
+
+              @if (canSeeRequestsTab()) {
+                <button
+                  type="button"
+                  (click)="switchTab('requests')"
+                  class="inline-flex cursor-pointer items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-medium transition"
+                  [class.border-[#0f172a]]="currentTab() === 'requests'"
+                  [class.text-[#0f172a]]="currentTab() === 'requests'"
+                  [class.border-transparent]="currentTab() !== 'requests'"
+                  [class.text-[#64748b]]="currentTab() !== 'requests'"
+                >
+                  Pending Requests
+                  @if (totalPendingBadge() > 0) {
+                    <span class="rounded-full bg-[#0f172a] px-2 py-0.5 text-[11px] font-semibold text-white">
+                      {{ totalPendingBadge() }}
+                    </span>
+                  }
+                </button>
+              }
+
+              <button
+                type="button"
+                (click)="switchTab('activity')"
+                class="cursor-pointer whitespace-nowrap border-b-2 px-4 py-3 text-sm font-medium transition"
+                [class.border-[#0f172a]]="currentTab() === 'activity'"
+                [class.text-[#0f172a]]="currentTab() === 'activity'"
+                [class.border-transparent]="currentTab() !== 'activity'"
+                [class.text-[#64748b]]="currentTab() !== 'activity'"
+              >
+                Activity
+              </button>
+            </nav>
+          </div>
+
+          <!-- Tab Content -->
+          @if (currentTab() === 'media') {
+            <app-event-timeline
+              [eventId]="eventId()"
+              [canDelete]="isEventOwner() || canDeleteMedia()"
+              [canUpload]="canUploadToEvent()"
+              (uploadRequested)="uploadModalOpen.set(true)"
+            ></app-event-timeline>
+          }
+
+          @if (currentTab() === 'people') {
+            <app-event-collaborators
+              [eventId]="eventId()"
+              [isOwner]="isEventOwner()"
+              (peopleUpdated)="onRequestsUpdated()"
+            ></app-event-collaborators>
+          }
+
+          @if (currentTab() === 'requests' && canSeeRequestsTab()) {
+            <div class="space-y-5">
+              @if ((isEventOwner() || canReviewAccessRequests()) && ev.visibility === 'PROTECTED') {
+                <div class="inline-flex rounded-xl border border-[#e2e8f0] bg-white p-1 shadow-2xs">
+                  @if (isEventOwner() || canReviewMedia()) {
+                    <button
+                      type="button"
+                      (click)="pendingSubTab.set('media')"
+                      class="cursor-pointer rounded-lg px-4 py-1.5 text-xs font-semibold transition"
+                      [class.bg-[#0f172a]]="pendingSubTab() === 'media'"
+                      [class.text-white]="pendingSubTab() === 'media'"
+                      [class.text-[#64748b]]="pendingSubTab() !== 'media'"
+                    >
+                      Media Submissions ({{ pendingMediaCount() }})
+                    </button>
+                  }
+                  <button
+                    type="button"
+                    (click)="pendingSubTab.set('access')"
+                    class="cursor-pointer rounded-lg px-4 py-1.5 text-xs font-semibold transition"
+                    [class.bg-[#0f172a]]="pendingSubTab() === 'access'"
+                    [class.text-white]="pendingSubTab() === 'access'"
+                    [class.text-[#64748b]]="pendingSubTab() !== 'access'"
+                  >
+                    Access Requests ({{ pendingAccessCount() }})
+                  </button>
+                </div>
+              }
+
+              @if (pendingSubTab() === 'access' && (isEventOwner() || canReviewAccessRequests()) && ev.visibility === 'PROTECTED') {
+                <app-event-access-requests
+                  [eventId]="eventId()"
+                  (requestsUpdated)="onRequestsUpdated()"
+                ></app-event-access-requests>
+              } @else if (isEventOwner() || canReviewMedia()) {
+                <app-event-media-approval
+                  [eventId]="eventId()"
+                  [isOwner]="isEventOwner()"
+                  (mediaUpdated)="onRequestsUpdated()"
+                ></app-event-media-approval>
+              }
+            </div>
+          }
+
+          @if (currentTab() === 'activity') {
+            <app-event-activity-timeline
+              [eventId]="eventId()"
+              [activities]="activities()"
+              [isLoading]="activityLoading()"
+              [isForbidden]="activityForbidden()"
+            ></app-event-activity-timeline>
+          }
+        }
+      } @else {
+        <!-- 4D Event Settings View (EXACT 4-item sidebar, ZERO Additional Settings) -->
+        <section class="space-y-6">
+          <div class="flex flex-wrap items-center justify-between gap-4 border-b border-[#e2e8f0] pb-4">
+            <div class="flex items-center gap-3">
+              <button
+                type="button"
+                (click)="closeSettings()"
+                class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2 text-xs font-semibold text-[#0f172a] hover:bg-[#f8fafc]"
+              >
+                &larr; Back to Event
+              </button>
+              <div>
+                <h1 class="text-2xl font-bold tracking-tight text-[#0f172a]">Event Settings</h1>
+                <p class="text-xs text-[#64748b]">Manage general rules, collaborators, sharing links, and event details.</p>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                (click)="shareModalOpen.set(true)"
+                class="cursor-pointer rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2 text-xs font-semibold text-[#334155] hover:bg-[#f8fafc]"
+              >
+                Share
+              </button>
+              <button
+                type="button"
+                (click)="qrModalOpen.set(true)"
+                class="cursor-pointer rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2 text-xs font-semibold text-[#334155] hover:bg-[#f8fafc]"
+              >
+                QR Code
+              </button>
+              @if (isEventOwner() && !ev.deletedAt) {
+                <button
+                  type="button"
+                  (click)="confirmDeleteOpen.set(true)"
+                  class="cursor-pointer rounded-xl border border-red-200 bg-white px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+                >
+                  Delete Event
+                </button>
               }
             </div>
           </div>
-        </div>
+
+          <div class="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
+            <!-- Exact 4-item Sidebar -->
+            <aside class="space-y-1.5 rounded-2xl border border-[#e2e8f0] bg-white p-3 h-fit">
+              <button
+                type="button"
+                (click)="settingsTab.set('general')"
+                class="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition"
+                [class.bg-[#0f172a]]="settingsTab() === 'general'"
+                [class.text-white]="settingsTab() === 'general'"
+                [class.text-[#334155]]="settingsTab() !== 'general'"
+              >
+                General
+              </button>
+              <button
+                type="button"
+                (click)="settingsTab.set('collaborators')"
+                class="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition"
+                [class.bg-[#0f172a]]="settingsTab() === 'collaborators'"
+                [class.text-white]="settingsTab() === 'collaborators'"
+                [class.text-[#334155]]="settingsTab() !== 'collaborators'"
+              >
+                Collaborators
+              </button>
+              <button
+                type="button"
+                (click)="settingsTab.set('share')"
+                class="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition"
+                [class.bg-[#0f172a]]="settingsTab() === 'share'"
+                [class.text-white]="settingsTab() === 'share'"
+                [class.text-[#334155]]="settingsTab() !== 'share'"
+              >
+                Event Link &amp; Share
+              </button>
+              <button
+                type="button"
+                (click)="settingsTab.set('details')"
+                class="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition"
+                [class.bg-[#0f172a]]="settingsTab() === 'details'"
+                [class.text-white]="settingsTab() === 'details'"
+                [class.text-[#334155]]="settingsTab() !== 'details'"
+              >
+                Event Details
+              </button>
+            </aside>
+
+            <!-- Settings Main Area -->
+            <div class="space-y-6">
+              @if (settingsTab() === 'general') {
+                <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_280px]">
+                  <div class="rounded-2xl border border-[#e2e8f0] bg-white p-6 space-y-5 shadow-xs">
+                    <div class="flex items-center gap-4 border-b border-[#e2e8f0] pb-4">
+                      @if (editCoverPreview() || getCoverUrl(ev.coverImageId); as thumb) {
+                        <img [src]="thumb" alt="Cover" class="h-16 w-24 rounded-xl object-cover border border-[#e2e8f0]" />
+                      } @else {
+                        <div class="flex h-16 w-24 items-center justify-center rounded-xl bg-[#f8fafc] border border-[#e2e8f0] text-xs text-[#64748b]">
+                          No Cover
+                        </div>
+                      }
+                      <div>
+                        <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2 text-xs font-semibold text-[#0f172a] hover:bg-[#f8fafc]">
+                          Change Cover Image
+                          <input type="file" accept="image/*" (change)="onCoverSelected($event)" class="sr-only" />
+                        </label>
+                        <p class="mt-1 text-xs text-[#64748b]">JPG, PNG, or WEBP</p>
+                      </div>
+                    </div>
+
+                    <div class="space-y-4">
+                      <div>
+                        <label for="edit-event-title" class="mb-1.5 block text-sm font-medium text-[#0f172a]">
+                          Event Name <span class="text-red-500">*</span>
+                        </label>
+                        <input
+                          id="edit-event-title"
+                          type="text"
+                          [ngModel]="editTitle()"
+                          (ngModelChange)="editTitle.set($event)"
+                          class="w-full rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2.5 text-sm text-[#0f172a] outline-none focus:border-[#0f172a]"
+                        />
+                      </div>
+
+                      <div>
+                        <label for="edit-event-desc" class="mb-1.5 block text-sm font-medium text-[#0f172a]">
+                          Description <span class="font-normal text-[#64748b]">(Optional)</span>
+                        </label>
+                        <textarea
+                          id="edit-event-desc"
+                          rows="3"
+                          [ngModel]="editDescription()"
+                          (ngModelChange)="editDescription.set($event)"
+                          class="w-full resize-none rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2 text-sm text-[#0f172a] outline-none focus:border-[#0f172a]"
+                        ></textarea>
+                      </div>
+
+                      <div class="grid gap-4 sm:grid-cols-2">
+                        <div>
+                          <label for="edit-event-date" class="mb-1.5 block text-sm font-medium text-[#0f172a]">
+                            Event Date <span class="font-normal text-[#64748b]">(Optional)</span>
+                          </label>
+                          <input
+                            id="edit-event-date"
+                            type="date"
+                            [ngModel]="editDate()"
+                            (ngModelChange)="editDate.set($event)"
+                            class="w-full rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2 text-sm text-[#0f172a] outline-none focus:border-[#0f172a]"
+                          />
+                        </div>
+
+                        <div>
+                          <label for="edit-event-vis" class="mb-1.5 block text-sm font-medium text-[#0f172a]">Event Type</label>
+                          <select
+                            id="edit-event-vis"
+                            [ngModel]="editVisibility()"
+                            (ngModelChange)="editVisibility.set($event)"
+                            class="w-full cursor-pointer rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2.5 text-sm text-[#0f172a] outline-none focus:border-[#0f172a]"
+                          >
+                            <option value="PUBLIC">Public</option>
+                            <option value="PROTECTED">Protected</option>
+                            <option value="PRIVATE">Private</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-4 py-3">
+                        <div>
+                          <p class="text-sm font-medium text-[#0f172a]">Require Upload Moderation</p>
+                          <p class="text-xs text-[#64748b]">
+                            When checked, only you and collaborators with upload permissions can upload. When unchecked, members with access can submit media to Pending Requests.
+                          </p>
+                        </div>
+                        <input
+                          type="checkbox"
+                          [ngModel]="editModerationEnabled()"
+                          (ngModelChange)="editModerationEnabled.set($event)"
+                          class="h-5 w-5 accent-[#0f172a]"
+                        />
+                      </label>
+
+                      @if (isEventOwner()) {
+                        <div>
+                          <label for="edit-act-vis" class="mb-1.5 block text-sm font-medium text-[#0f172a]">Activity Tab Visibility</label>
+                          <select
+                            id="edit-act-vis"
+                            [ngModel]="editActivityVisibility()"
+                            (ngModelChange)="editActivityVisibility.set($event)"
+                            class="w-full cursor-pointer rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2.5 text-sm text-[#0f172a] outline-none focus:border-[#0f172a]"
+                          >
+                            <option value="OWNER_ONLY">Only Owner</option>
+                            <option value="OWNER_AND_COLLABORATORS">Owner &amp; Collaborators</option>
+                            <option value="EVERYONE_WITH_ACCESS">Everyone with Event Access</option>
+                          </select>
+                        </div>
+                      }
+                    </div>
+
+                    <div class="flex justify-end border-t border-[#e2e8f0] pt-4">
+                      <button
+                        type="button"
+                        (click)="saveSettings()"
+                        [disabled]="savingSettings()"
+                        class="cursor-pointer rounded-xl bg-[#0f172a] px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                      >
+                        {{ savingSettings() ? 'Saving...' : 'Save Changes' }}
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Event Summary Card (Right Column in Design 4D) -->
+                  <div class="space-y-4">
+                    <div class="rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-xs space-y-3">
+                      <h3 class="text-sm font-semibold text-[#0f172a]">Event Summary</h3>
+                      <div class="space-y-2.5 text-xs">
+                        <div class="flex items-center justify-between">
+                          <span class="text-[#64748b]">Media Files</span>
+                          <span class="font-semibold text-[#0f172a]">{{ approvedMediaCount() }}</span>
+                        </div>
+                        <div class="flex items-center justify-between">
+                          <span class="text-[#64748b]">Collaborators</span>
+                          <span class="font-semibold text-[#0f172a]">{{ collaboratorCount() }}</span>
+                        </div>
+                        <div class="flex items-center justify-between">
+                          <span class="text-[#64748b]">Pending Uploads</span>
+                          <span class="font-semibold text-[#0f172a]">{{ pendingMediaCount() }}</span>
+                        </div>
+                        <div class="flex items-center justify-between">
+                          <span class="text-[#64748b]">Pending Access</span>
+                          <span class="font-semibold text-[#0f172a]">{{ pendingAccessCount() }}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    @if (isEventOwner()) {
+                      <div class="rounded-2xl border border-red-200 bg-red-50/40 p-5 space-y-3">
+                        <h3 class="text-sm font-semibold text-red-900">Danger Zone</h3>
+                        <p class="text-xs leading-relaxed text-red-700">
+                          Deleting this event moves both the event and its media to Deleted Events until 11:55 PM IST.
+                        </p>
+                        @if (!ev.deletedAt) {
+                          <button
+                            type="button"
+                            (click)="confirmDeleteOpen.set(true)"
+                            class="w-full cursor-pointer rounded-xl border border-red-300 bg-white py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+                          >
+                            Delete Event
+                          </button>
+                        }
+                        <button
+                          type="button"
+                          (click)="confirmPermanentDeleteOpen.set(true)"
+                          class="w-full cursor-pointer rounded-xl bg-red-600 py-2 text-xs font-semibold text-white hover:bg-red-700"
+                        >
+                          Delete Permanently Now
+                        </button>
+                      </div>
+                    }
+                  </div>
+                </div>
+              }
+
+              @if (settingsTab() === 'collaborators') {
+                <app-event-collaborators
+                  [eventId]="eventId()"
+                  [isOwner]="isEventOwner()"
+                  (peopleUpdated)="onRequestsUpdated()"
+                ></app-event-collaborators>
+              }
+
+              @if (settingsTab() === 'share') {
+                <div class="rounded-2xl border border-[#e2e8f0] bg-white p-6 space-y-5 shadow-xs">
+                  <div>
+                    <h3 class="text-base font-semibold text-[#0f172a]">Event Link &amp; Sharing</h3>
+                    <p class="mt-1 text-xs text-[#64748b]">Share this URL or QR code with friends, guests, or collaborators.</p>
+                  </div>
+
+                  <div class="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      readonly
+                      [value]="shareUrl()"
+                      class="min-w-0 flex-1 rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3.5 py-2.5 text-xs font-mono text-[#0f172a]"
+                    />
+                    <button
+                      type="button"
+                      (click)="copyShareUrl()"
+                      class="cursor-pointer rounded-xl bg-[#0f172a] px-4 py-2.5 text-xs font-semibold text-white hover:bg-slate-800"
+                    >
+                      Copy Link
+                    </button>
+                    <button
+                      type="button"
+                      (click)="qrModalOpen.set(true)"
+                      class="cursor-pointer rounded-xl border border-[#e2e8f0] bg-white px-4 py-2.5 text-xs font-semibold text-[#0f172a] hover:bg-[#f8fafc]"
+                    >
+                      Show QR Code
+                    </button>
+                  </div>
+
+                  <div class="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-4 text-xs text-[#334155] space-y-1">
+                    <p class="font-semibold text-[#0f172a]">How this link works under "{{ ev.visibility }}"</p>
+                    @if (ev.visibility === 'PUBLIC') {
+                      <p>Anyone signed into Sangrah can open this link, view approved photos/videos, and submit media when moderation is disabled.</p>
+                    } @else if (ev.visibility === 'PROTECTED') {
+                      <p>Viewers without prior approval see a Request Access card first and unlock the album after you approve them.</p>
+                    } @else {
+                      <p>Only you and assigned Collaborators can open this link. Other users see a private-event access denied notice.</p>
+                    }
+                  </div>
+                </div>
+              }
+
+              @if (settingsTab() === 'details') {
+                <div class="rounded-2xl border border-[#e2e8f0] bg-white p-6 shadow-xs space-y-4">
+                  <h3 class="text-base font-semibold text-[#0f172a]">Event Details</h3>
+                  <dl class="grid gap-4 sm:grid-cols-2 text-sm">
+                    <div class="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-4">
+                      <dt class="text-xs text-[#64748b]">Created By</dt>
+                      <dd class="mt-1 font-semibold text-[#0f172a]">{{ ev.ownerDisplayName || ev.ownerUsername || ev.ownerUserId }}</dd>
+                    </div>
+                    <div class="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-4">
+                      <dt class="text-xs text-[#64748b]">Created Date</dt>
+                      <dd class="mt-1 font-semibold text-[#0f172a]">{{ ev.createdAt | date:'medium' }}</dd>
+                    </div>
+                    <div class="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-4">
+                      <dt class="text-xs text-[#64748b]">Event Date</dt>
+                      <dd class="mt-1 font-semibold text-[#0f172a]">{{ ev.eventDate ? (ev.eventDate | date:'mediumDate') : 'Not specified' }}</dd>
+                    </div>
+                    <div class="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-4">
+                      <dt class="text-xs text-[#64748b]">Event Identifier</dt>
+                      <dd class="mt-1 font-mono text-xs font-semibold text-[#0f172a] break-all">{{ ev.id }}</dd>
+                    </div>
+                  </dl>
+                </div>
+              }
+            </div>
+          </div>
+        </section>
       }
     }
-
-    <!-- Tabs (only show if user has approval) -->
-    @if (event(); as currentEvent) {
-      @if (!requiresApproval()) {
-        <div class="flex gap-4 border-b border-slate-800 overflow-x-auto">
-          <button
-            (click)="switchTab('timeline')"
-            [class.border-b-2]="currentTab() === 'timeline'"
-            [class.border-blue-500]="currentTab() === 'timeline'"
-            class="px-4 py-3 font-semibold transition hover:text-slate-100 whitespace-nowrap"
-            >
-            Timeline
-          </button>
-          @if (isEventOwner() || canUploadMedia() || canDirectUpload() || currentEvent.visibility === 'PUBLIC') {
-            <button
-              (click)="switchTab('upload')"
-              [class.border-b-2]="currentTab() === 'upload'"
-              [class.border-blue-500]="currentTab() === 'upload'"
-              class="px-4 py-3 font-semibold transition hover:text-slate-100 whitespace-nowrap"
-              >
-              Upload
-            </button>
-          }
-          @if (isEventOwner() || canReviewMedia()) {
-            <button
-              (click)="switchTab('approvals')"
-              [class.border-b-2]="currentTab() === 'approvals'"
-              [class.border-blue-500]="currentTab() === 'approvals'"
-              class="px-4 py-3 font-semibold transition hover:text-slate-100 whitespace-nowrap"
-              >
-              Approvals
-            </button>
-          }
-          @if (isEventOwner() || isCollaborator()) {
-            <button
-              (click)="switchTab('collaborators')"
-              [class.border-b-2]="currentTab() === 'collaborators'"
-              [class.border-blue-500]="currentTab() === 'collaborators'"
-              class="px-4 py-3 font-semibold transition hover:text-slate-100 whitespace-nowrap"
-              >
-              Collaborators
-            </button>
-          }
-          @if ((isEventOwner() || canReviewAccessRequests()) && currentEvent.visibility === 'PROTECTED') {
-            <button
-              (click)="switchTab('access-requests')"
-              [class.border-b-2]="currentTab() === 'access-requests'"
-              [class.border-blue-500]="currentTab() === 'access-requests'"
-              class="px-4 py-3 font-semibold transition hover:text-slate-100 whitespace-nowrap"
-              >
-              Access Requests ({{ pendingAccessCount() }})
-            </button>
-          }
-        </div>
-      }
-    }
-
-    <!-- Timeline Tab -->
-    @if (currentTab() === 'timeline' && !requiresApproval()) {
-      <div>
-        <app-event-timeline [eventId]="eventId()"></app-event-timeline>
-      </div>
-    }
-
-    <!-- Upload Tab -->
-    @if (currentTab() === 'upload' && !requiresApproval() && (isEventOwner() || canUploadMedia() || canDirectUpload() || event()?.visibility === 'PUBLIC')) {
-      <div>
-        <app-event-media-upload
-          [eventId]="eventId()"
-          [isOwner]="isEventOwner()"
-          [isModerated]="event()?.moderationEnabled || false"
-          (uploadComplete)="onUploadComplete()"
-        ></app-event-media-upload>
-      </div>
-    }
-
-    <!-- Approvals Tab -->
-    @if (currentTab() === 'approvals' && (isEventOwner() || canReviewMedia()) && !requiresApproval()) {
-      <div>
-        <app-event-media-approval
-          [eventId]="eventId()"
-          [isOwner]="isEventOwner()"
-          (mediaUpdated)="onMediaUpdated()"
-        ></app-event-media-approval>
-      </div>
-    }
-
-    <!-- Collaborators Tab -->
-    @if (currentTab() === 'collaborators' && (isEventOwner() || isCollaborator()) && !requiresApproval()) {
-      <div>
-        <app-event-collaborators [eventId]="eventId()"></app-event-collaborators>
-      </div>
-    }
-
-    <!-- Access Requests Tab -->
-    @if (currentTab() === 'access-requests' && (isEventOwner() || canReviewAccessRequests()) && !requiresApproval()) {
-      <div>
-        <app-event-access-requests [eventId]="eventId()"></app-event-access-requests>
-      </div>
-    }
-
-    <!-- Access Request Component for non-owners (PROTECTED events) -->
-    @if (event()?.visibility === 'PROTECTED' && !isEventOwner()) {
-      <app-event-access-request
-        [eventId]="eventId()"
-        [event]="event()">
-      </app-event-access-request>
-    }
-
-    <!-- Private Event Message for non-owners and non-collaborators -->
-    @if (event()?.visibility === 'PRIVATE' && !isEventOwner() && !isCollaborator()) {
-      <div class="bg-red-500/10 border border-red-500/30 rounded-lg p-6 text-center">
-        <p class="text-red-400 font-semibold text-lg">This is a Private Event</p>
-        <p class="text-slate-400 mt-2">Only the event owner and assigned collaborators can access this event.</p>
-      </div>
-    }
-
-    <!-- Loading State -->
-    @if (isLoading()) {
-      <div class="text-center py-16">
-        <p class="text-slate-400">Loading event details...</p>
-      </div>
-    }
-
-    <app-edit-event-modal
-      [isOpen]="showEditModal()"
-      [event]="event()"
-      (closeModal)="closeEditModal()"
-      (saved)="onEventSaved($event)"
-      (errorOccurred)="onEventSaveError($event)"
-    ></app-edit-event-modal>
-
-    <app-delete-event-modal
-      [isOpen]="showDeleteModal()"
-      [eventTitle]="event()?.title || ''"
-      [mediaCount]="mediaCount()"
-      [collaboratorCount]="collaboratorCount()"
-      [isDeleting]="isDeletingEvent()"
-      (closeModal)="closeDeleteModal()"
-      (confirmDelete)="confirmDeleteEvent()"
-    ></app-delete-event-modal>
-
-    <app-success-modal
-      [isOpen]="showSuccessModal()"
-      [title]="successTitle()"
-      [message]="successMessage()"
-      [countdownSeconds]="successCountdownSeconds()"
-      (closeModal)="closeSuccessModal()"
-    ></app-success-modal>
-
-    <app-error-modal
-      [isOpen]="showErrorModal()"
-      [title]="errorTitle()"
-      [message]="errorMessage()"
-      retryLabel="Retry"
-      closeLabel="Close"
-      (retry)="retryLastAction()"
-      (closeModal)="closeErrorModal()"
-    ></app-error-modal>
   </div>
+
+  <!-- Shared Modals -->
+  <app-upload-modal
+    [open]="uploadModalOpen()"
+    [target]="{ kind: 'event', eventId: eventId() }"
+    [targetLabel]="event()?.title || 'Event'"
+    (uploadsFinished)="onUploadFinished()"
+    (closed)="uploadModalOpen.set(false)"
+  ></app-upload-modal>
+
+  <app-share-modal
+    [open]="shareModalOpen()"
+    mode="event"
+    [eventShareUrl]="shareUrl()"
+    (requestQr)="shareModalOpen.set(false); qrModalOpen.set(true)"
+    (closed)="shareModalOpen.set(false)"
+  ></app-share-modal>
+
+  <app-qr-code-modal
+    [open]="qrModalOpen()"
+    [title]="event()?.title || 'Event QR Code'"
+    subtitle="Scan with any phone camera to open this event."
+    [url]="shareUrl()"
+    (closed)="qrModalOpen.set(false)"
+  ></app-qr-code-modal>
+
+  <app-confirm-dialog
+    [open]="confirmDeleteOpen()"
+    title="Delete Event?"
+    message="This moves the event and its media to Deleted Events until the 11:55 PM IST purge."
+    confirmLabel="Delete"
+    [destructive]="true"
+    (confirmed)="confirmSoftDelete()"
+    (cancelled)="confirmDeleteOpen.set(false)"
+  ></app-confirm-dialog>
+
+  <app-confirm-dialog
+    [open]="confirmPermanentDeleteOpen()"
+    title="Permanently Delete Event?"
+    message="This immediately erases the event and removes event media from storage billing. This cannot be undone."
+    confirmLabel="Delete Forever"
+    [destructive]="true"
+    (confirmed)="confirmPermanentDelete()"
+    (cancelled)="confirmPermanentDeleteOpen.set(false)"
+  ></app-confirm-dialog>
+
+  <app-purge-window-notice-dialog
+    [open]="!!purgeNotice()"
+    [message]="purgeNotice()?.message || ''"
+    [resumesAt]="purgeNotice()?.resumesAt"
+    [allowPermanentDeleteNow]="isEventOwner()"
+    (permanentDeleteRequested)="confirmPermanentDelete()"
+    (closed)="purgeNotice.set(null)"
+  ></app-purge-window-notice-dialog>
 </app-layout>

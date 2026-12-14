@@ -12,10 +12,14 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) => {
     catchError((error: HttpErrorResponse) => {
       // Handle 401 Unauthorized
       if (error.status === 401) {
-        // If 401 occurred on the login or refresh endpoint itself, session is dead -> log out immediately
-        if (req.url.includes('/auth/token/refresh') || req.url.includes('/auth/login')) {
+        // Never attempt token refresh for login, refresh, or logout endpoints
+        if (
+          req.url.includes('/auth/token/refresh') ||
+          req.url.includes('/auth/login') ||
+          req.url.includes('/auth/logout')
+        ) {
           console.error('❌ [errorInterceptor] 401 received on auth endpoint - session terminated');
-          authService.logout();
+          authService.expireSession();
           return throwError(() => new NormalizedApiError(error));
         }
 
@@ -32,7 +36,7 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) => {
           }),
           catchError((refreshErr) => {
             console.error('❌ [errorInterceptor] Token refresh failed:', refreshErr);
-            authService.logout();
+            authService.expireSession();
             return throwError(() => new NormalizedApiError(new Error('Session expired. Please log in again.')));
           })
         );

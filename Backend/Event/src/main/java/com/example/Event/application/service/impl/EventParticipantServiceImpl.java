@@ -1,30 +1,39 @@
 package com.example.Event.application.service.impl;
 
+import com.example.Event.api.dto.request.AddCollaboratorRequest;
+import com.example.Event.api.dto.request.CollaboratorPermissionsRequest;
+import com.example.Event.api.dto.response.CollaboratorMutationResponse;
 import com.example.Event.api.dto.response.EventParticipantsResponse;
 import com.example.Event.api.dto.response.ParticipantResponse;
+import com.example.Event.application.service.helper.EventMediaSupport;
+import com.example.Event.application.service.helper.EventParticipantPersistenceHelper;
 import com.example.Event.application.service.interfaces.IEventActivityLogService;
+import com.example.Event.application.service.interfaces.IEventCollaboratorService;
 import com.example.Event.application.service.interfaces.IEventParticipantService;
 import com.example.Event.infrastructure.client.UserIntegrationService;
-import com.example.Event.infrastructure.mapper.EventParticipantMapper;
 import com.example.Event.infrastructure.persistence.document.EventAccessRequestDocument;
 import com.example.Event.infrastructure.persistence.document.EventActivityLogDocument;
 import com.example.Event.infrastructure.persistence.document.EventDocument;
-import com.example.Event.infrastructure.persistence.repository.EventAccessRequestRepository;
-import com.example.Event.infrastructure.persistence.repository.EventRepository;
 import com.example.Event.shared.enums.ApprovalStatus;
+import com.example.Event.shared.exception.DomainValidationException;
 import com.example.Event.shared.exception.ForbiddenOperationException;
 import com.example.Event.shared.exception.ResourceNotFoundException;
+import com.example.Event.shared.util.PaginationPolicy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 @Slf4j
@@ -32,139 +41,213 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class EventParticipantServiceImpl implements IEventParticipantService {
 
-    private final EventRepository eventRepository;
-    private final EventAccessRequestRepository accessRequestRepository;
-    private final EventParticipantMapper participantMapper;
+    private static final int DEFAULT_PARTICIPANT_PAGE_SIZE = 50;
+    private static final Sort DEFAULT_GUEST_SORT =
+            Sort.by(Sort.Order.desc("requestedAt"), Sort.Order.asc("_id"));
+    private static final UserIntegrationService.UserProfile FALLBACK_PROFILE =
+            new UserIntegrationService.UserProfile("unknown", "User", null, null, null);
+
+    private final MongoTemplate mongoTemplate;
+    private final EventMediaSupport mediaSupport;
+    private final EventParticipantPersistenceHelper persistenceHelper;
+    private final IEventCollaboratorService collaboratorService;
     private final IEventActivityLogService activityLogService;
     private final UserIntegrationService userIntegrationService;
+    private final PaginationPolicy paginationPolicy;
 
     @Override
     public EventParticipantsResponse listParticipants(String eventId, String requesterUserId) {
-        log.info("👥 Listing participants for event: {} by user: {}", eventId, requesterUserId);
+        return listParticipants(eventId, requesterUserId, (Integer) null, (Integer) null);
+    }
 
-        EventDocument event = eventRepository.findById(eventId)
-                .orElseThrow(() -> new ResourceNotFoundException("Event not found: " + eventId));
-
-        boolean isOwnerOrCollab = (requesterUserId != null && requesterUserId.equals(event.getOwnerUserId())) ||
-                (event.getCollaborators() != null && event.getCollaborators().stream()
-                        .anyMatch(c -> requesterUserId != null && requesterUserId.equals(c.getUserId())));
-
-        if (!isOwnerOrCollab) {
-            throw new ForbiddenOperationException("Only the event owner or collaborators can view participants");
-        }
-
-        Set<String> participantUserIds = new LinkedHashSet<>();
-        if (event.getOwnerUserId() != null && !event.getOwnerUserId().isBlank()) {
-            participantUserIds.add(event.getOwnerUserId());
-        }
-        if (event.getCollaborators() != null) {
-            for (EventDocument.EventCollaborator collaborator : event.getCollaborators()) {
-                if (collaborator.getUserId() != null && !collaborator.getUserId().isBlank()) {
-                    participantUserIds.add(collaborator.getUserId());
-                }
-            }
-        }
-        List<EventAccessRequestDocument> approvedRequests =
-                accessRequestRepository.findByEventIdAndStatus(eventId, ApprovalStatus.APPROVED);
-        for (EventAccessRequestDocument request : approvedRequests) {
-            if (request.getRequesterUserId() != null && !request.getRequesterUserId().isBlank()) {
-                participantUserIds.add(request.getRequesterUserId());
-            }
-        }
-
-        log.info("👥 Found {} active participants for event {}", participantUserIds.size(), eventId);
-        return participantMapper.toParticipantsResponse(eventId, List.copyOf(participantUserIds));
+    @Override
+    public EventParticipantsResponse listParticipants(
+            String eventId, String requesterUserId, Integer page, Integer size) {
+        Pageable effective = paginationPolicy.resolve(page, size, DEFAULT_PARTICIPANT_PAGE_SIZE, DEFAULT_GUEST_SORT);
+        return listParticipantsPaged(eventId, requesterUserId, effective);
     }
 
     @Override
     public EventParticipantsResponse listParticipants(String eventId, String requesterUserId, Pageable pageable) {
-        log.info("👥 Listing paginated participants for event: {} by user: {}", eventId, requesterUserId);
+        Pageable effective = paginationPolicy.clamp(pageable, DEFAULT_GUEST_SORT);
+        return listParticipantsPaged(eventId, requesterUserId, effective);
+    }
 
-        EventDocument event = eventRepository.findById(eventId)
-                .orElseThrow(() -> new ResourceNotFoundException("Event not found: " + eventId));
-
-        boolean isOwnerOrCollab = (requesterUserId != null && requesterUserId.equals(event.getOwnerUserId())) ||
-                (event.getCollaborators() != null && event.getCollaborators().stream()
-                        .anyMatch(c -> requesterUserId != null && requesterUserId.equals(c.getUserId())));
-
+    private EventParticipantsResponse listParticipantsPaged(
+            String eventId, String requesterUserId, Pageable pageable) {
+        EventDocument event = mediaSupport.requireEvent(eventId);
+        boolean isOwnerOrCollab = (requesterUserId != null && requesterUserId.equals(event.getOwnerUserId()))
+                || mediaSupport.isDocumentCollaborator(event, requesterUserId);
         if (!isOwnerOrCollab) {
             throw new ForbiddenOperationException("Only the event owner or collaborators can view participants");
         }
 
-        int validPage = Math.max(0, pageable.getPageNumber());
-        int validSize = Math.min(100, Math.max(1, pageable.getPageSize()));
-        Pageable boundedPageable = PageRequest.of(validPage, validSize, pageable.getSort());
+        List<ParticipantEntry> staticEntries = new ArrayList<>();
+        Set<String> seenStaticIds = new HashSet<>();
 
-        Page<EventAccessRequestDocument> requestsPage =
-                accessRequestRepository.findByEventIdAndStatus(eventId, ApprovalStatus.APPROVED, boundedPageable);
+        if (event.getOwnerUserId() != null && !event.getOwnerUserId().isBlank()) {
+            seenStaticIds.add(event.getOwnerUserId());
+            staticEntries.add(new ParticipantEntry(event.getOwnerUserId(), "OWNER", null));
+        }
 
-        Set<String> participantUserIds = new LinkedHashSet<>();
-        if (validPage == 0) {
-            if (event.getOwnerUserId() != null && !event.getOwnerUserId().isBlank()) {
-                participantUserIds.add(event.getOwnerUserId());
-            }
-            if (event.getCollaborators() != null) {
-                for (EventDocument.EventCollaborator collaborator : event.getCollaborators()) {
-                    if (collaborator.getUserId() != null && !collaborator.getUserId().isBlank()) {
-                        participantUserIds.add(collaborator.getUserId());
-                    }
+        if (event.getCollaborators() != null) {
+            for (EventDocument.EventCollaborator collab : event.getCollaborators()) {
+                if (collab.getUserId() != null && !collab.getUserId().isBlank() && seenStaticIds.add(collab.getUserId())) {
+                    staticEntries.add(new ParticipantEntry(collab.getUserId(), "COLLABORATOR", extractPermissions(collab)));
                 }
             }
         }
-        for (EventAccessRequestDocument req : requestsPage.getContent()) {
-            if (req.getRequesterUserId() != null && !req.getRequesterUserId().isBlank()) {
-                participantUserIds.add(req.getRequesterUserId());
+
+        Criteria guestCriteria = buildActiveGuestCriteria(eventId, seenStaticIds, Instant.now());
+        long guestTotal = mongoTemplate.count(Query.query(guestCriteria), EventAccessRequestDocument.class);
+        long totalElements = staticEntries.size() + guestTotal;
+
+        int validPage = pageable.getPageNumber();
+        int validSize = pageable.getPageSize();
+        long offset = (long) validPage * validSize;
+
+        List<ParticipantEntry> pageEntries = new ArrayList<>(Math.min(validSize, (int) Math.max(0L, totalElements - offset)));
+        if (offset < staticEntries.size()) {
+            int start = (int) offset;
+            int end = Math.min(staticEntries.size(), start + validSize);
+            pageEntries.addAll(staticEntries.subList(start, end));
+        }
+
+        int remainingSlots = validSize - pageEntries.size();
+        if (remainingSlots > 0 && guestTotal > 0L) {
+            long guestSkip = Math.max(0L, offset - staticEntries.size());
+            if (guestSkip < guestTotal) {
+                Query guestPageQuery = Query.query(guestCriteria)
+                        .with(DEFAULT_GUEST_SORT)
+                        .skip(guestSkip)
+                        .limit(remainingSlots);
+                List<EventAccessRequestDocument> guestDocs =
+                        mongoTemplate.find(guestPageQuery, EventAccessRequestDocument.class);
+                for (EventAccessRequestDocument doc : guestDocs) {
+                    pageEntries.add(new ParticipantEntry(doc.getRequesterUserId(), "GUEST", null));
+                }
             }
         }
 
-        long coreStaffCount = (event.getOwnerUserId() != null && !event.getOwnerUserId().isBlank() ? 1 : 0)
-                + (event.getCollaborators() != null ? event.getCollaborators().size() : 0);
-        long totalElements = requestsPage.getTotalElements() + coreStaffCount;
+        List<ParticipantResponse> participants = resolvePageProfiles(pageEntries);
         int totalPages = Math.max(1, (int) Math.ceil((double) totalElements / validSize));
-        boolean hasMore = requestsPage.hasNext();
-
-        List<ParticipantResponse> participantResponses = participantMapper.toParticipantList(List.copyOf(participantUserIds));
-        return new EventParticipantsResponse(eventId, participantResponses, validPage, validSize, totalElements, totalPages, hasMore);
+        boolean hasMore = !participants.isEmpty() && offset + participants.size() < totalElements;
+        return new EventParticipantsResponse(eventId, participants, validPage, validSize, totalElements, totalPages, hasMore);
     }
 
     @Override
-    @Transactional
-    public void removeParticipant(String eventId, String participantUserId, String requesterUserId) {
-        log.info("🚫 Removing participant {} from event {} by requester: {}", participantUserId, eventId, requesterUserId);
-
-        EventDocument event = eventRepository.findById(eventId)
-                .orElseThrow(() -> new ResourceNotFoundException("Event not found: " + eventId));
-
+    public CollaboratorMutationResponse promoteGuestToCollaborator(
+            String eventId,
+            String participantUserId,
+            CollaboratorPermissionsRequest permissions,
+            String requesterUserId) {
+        EventDocument event = mediaSupport.requireEvent(eventId);
         if (!requesterUserId.equals(event.getOwnerUserId())) {
-            throw new ForbiddenOperationException("Only the event owner can remove participants");
+            throw new ForbiddenOperationException("Only the event owner can promote a guest to collaborator");
         }
-
-        accessRequestRepository.findByEventIdAndRequesterUserId(eventId, participantUserId)
-                .ifPresent(accessRequest -> {
-                    accessRequest.setStatus(ApprovalStatus.REJECTED);
-                    accessRequestRepository.save(accessRequest);
-                    log.info("🚫 Access request revoked for user {} in event {}", participantUserId, eventId);
-                });
-
-        if (event.getCollaborators() != null) {
-            boolean removed = event.getCollaborators().removeIf(
-                    c -> participantUserId.equals(c.getUserId()));
-            if (removed) {
-                eventRepository.save(event);
-                log.info("🚫 Removed user {} from collaborator list in event {}", participantUserId, eventId);
-            }
+        if (participantUserId.equals(event.getOwnerUserId())) {
+            throw new DomainValidationException("Event owner cannot be promoted to collaborator");
         }
+        UserIntegrationService.UserProfile profile = userIntegrationService.getUserProfile(participantUserId);
+        if (profile.email() == null || profile.email().isBlank()) {
+            throw new ResourceNotFoundException("Unable to resolve participant email for promotion");
+        }
+        CollaboratorPermissionsRequest effectivePerms = permissions != null
+                ? permissions
+                : new CollaboratorPermissionsRequest(true, false, false, false, false, false);
+
+        return collaboratorService.addCollaborator(
+                eventId,
+                new AddCollaboratorRequest(
+                        profile.email(),
+                        effectivePerms,
+                        effectivePerms.uploadMediaOrFalse(),
+                        effectivePerms.reviewMediaOrFalse(),
+                        effectivePerms.reviewAccessRequestsOrFalse(),
+                        effectivePerms.directUploadOrFalse(),
+                        effectivePerms.deleteMediaOrFalse(),
+                        effectivePerms.editEventDetailsOrFalse()),
+                requesterUserId);
+    }
+
+    @Override
+    public void removeParticipant(String eventId, String participantUserId, String requesterUserId) {
+        log.info("Removing participant {} from event {} by requester: {}", participantUserId, eventId, requesterUserId);
+
+        EventParticipantPersistenceHelper.RemovedParticipantContext context =
+                persistenceHelper.revokeAccessAndRemoveCollaborator(eventId, participantUserId, requesterUserId);
+
+        Set<String> lookupIds = new LinkedHashSet<>();
+        lookupIds.add(requesterUserId);
+        lookupIds.add(participantUserId);
+        Map<String, UserIntegrationService.UserProfile> profiles = userIntegrationService.getUserProfiles(lookupIds);
+        String actorName = profiles.getOrDefault(requesterUserId, FALLBACK_PROFILE).displayName();
+        String targetName = profiles.getOrDefault(participantUserId, FALLBACK_PROFILE).displayName();
 
         activityLogService.logActivity(EventActivityLogDocument.builder()
                 .eventId(eventId)
-                .eventTitle(event.getTitle())
-                .ownerUserId(event.getOwnerUserId())
+                .eventTitle(context.eventTitle())
+                .ownerUserId(context.ownerUserId())
                 .actorUserId(requesterUserId)
-                .actorName(userIntegrationService.getUserDisplayName(requesterUserId))
+                .actorName(actorName)
                 .actorRole("OWNER")
                 .actionType("GUEST_REMOVED")
-                .details("Participant removed: " + userIntegrationService.getUserDisplayName(participantUserId))
+                .details("Participant removed: " + targetName)
                 .timestamp(Instant.now())
                 .build());
     }
+
+    private Criteria buildActiveGuestCriteria(String eventId, Set<String> excludedUserIds, Instant now) {
+        List<Criteria> andClauses = new ArrayList<>();
+        andClauses.add(Criteria.where("requesterUserId").ne(null));
+        andClauses.add(Criteria.where("requesterUserId").ne(""));
+        if (!excludedUserIds.isEmpty()) {
+            andClauses.add(Criteria.where("requesterUserId").nin(excludedUserIds));
+        }
+        andClauses.add(new Criteria().orOperator(
+                Criteria.where("accessExpiresAt").is(null),
+                Criteria.where("accessExpiresAt").gt(now)
+        ));
+        return Criteria.where("eventId").is(eventId)
+                .and("status").is(ApprovalStatus.APPROVED)
+                .andOperator(andClauses.toArray(Criteria[]::new));
+    }
+
+    private List<ParticipantResponse> resolvePageProfiles(List<ParticipantEntry> entries) {
+        if (entries.isEmpty()) {
+            return List.of();
+        }
+        Set<String> userIds = new LinkedHashSet<>();
+        for (ParticipantEntry entry : entries) {
+            userIds.add(entry.userId());
+        }
+        Map<String, UserIntegrationService.UserProfile> profiles = userIntegrationService.getUserProfiles(userIds);
+        List<ParticipantResponse> responses = new ArrayList<>(entries.size());
+        for (ParticipantEntry entry : entries) {
+            UserIntegrationService.UserProfile profile = profiles.getOrDefault(entry.userId(), FALLBACK_PROFILE);
+            responses.add(new ParticipantResponse(
+                    entry.userId(),
+                    profile.email(),
+                    profile.displayName(),
+                    profile.username(),
+                    profile.avatarUrl(),
+                    entry.role(),
+                    entry.permissions()
+            ));
+        }
+        return responses;
+    }
+
+    private List<String> extractPermissions(EventDocument.EventCollaborator collab) {
+        List<String> perms = new ArrayList<>();
+        if (Boolean.TRUE.equals(collab.getCanUploadMedia())) perms.add("canUploadMedia");
+        if (Boolean.TRUE.equals(collab.getCanDirectUpload())) perms.add("canDirectUpload");
+        if (Boolean.TRUE.equals(collab.getCanReviewMedia())) perms.add("canReviewMedia");
+        if (Boolean.TRUE.equals(collab.getCanReviewAccessRequests())) perms.add("canReviewAccessRequests");
+        if (Boolean.TRUE.equals(collab.getCanDeleteMedia())) perms.add("canDeleteMedia");
+        if (Boolean.TRUE.equals(collab.getCanEditEventDetails())) perms.add("canEditEventDetails");
+        return perms;
+    }
+
+    private record ParticipantEntry(String userId, String role, List<String> permissions) {}
 }

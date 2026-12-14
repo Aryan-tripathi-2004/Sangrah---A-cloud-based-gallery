@@ -14,7 +14,19 @@ public interface IActivityLogService {
             Pageable pageable,
             String search
     ) {
-        return getActivityLogs(userId, filterPill, startDate, endDate, pageable, search, null);
+        return getActivityLogs(userId, filterPill, startDate, endDate, pageable, search, null, null, null);
+    }
+
+    default ActivityLogResponse getActivityLogs(
+            String userId,
+            String filterPill,
+            Instant startDate,
+            Instant endDate,
+            Pageable pageable,
+            String search,
+            String eventId
+    ) {
+        return getActivityLogs(userId, filterPill, startDate, endDate, pageable, search, eventId, null, null);
     }
 
     ActivityLogResponse getActivityLogs(
@@ -24,6 +36,8 @@ public interface IActivityLogService {
             Instant endDate,
             Pageable pageable,
             String search,
-            String eventId
+            String eventId,
+            String action,
+            String actorUserId
     );
 }

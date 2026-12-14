@@ -3,42 +3,51 @@ package com.example.Event.application.service.impl;
 import com.example.Event.api.dto.request.EventRequest;
 import com.example.Event.api.dto.request.EventSettingsRequest;
 import com.example.Event.api.dto.request.EventUpdateRequest;
+import com.example.Event.api.dto.response.EventActivityLogResponse;
 import com.example.Event.api.dto.response.EventCreateResponse;
 import com.example.Event.api.dto.response.EventDeleteResponse;
-import com.example.Event.api.dto.response.EventInternalDTO;
 import com.example.Event.api.dto.response.EventResponse;
 import com.example.Event.api.dto.response.EventSettingsResponse;
 import com.example.Event.api.dto.response.EventSummaryResponse;
-import com.example.Event.api.dto.response.EventUpdateResponse;
+import com.example.Event.application.service.helper.EventDeletionTransactionHelper;
+import com.example.Event.application.service.helper.EventMediaSupport;
+import com.example.Event.application.service.helper.EventQueryExecutor;
 import com.example.Event.application.service.interfaces.IEventActivityLogService;
 import com.example.Event.application.service.interfaces.IEventCollaboratorService;
 import com.example.Event.application.service.interfaces.IEventCoverService;
 import com.example.Event.application.service.interfaces.IEventService;
+import com.example.Event.infrastructure.client.MediaServiceClient;
+import com.example.Event.infrastructure.client.UserIntegrationService;
 import com.example.Event.infrastructure.mapper.EventMapper;
 import com.example.Event.infrastructure.persistence.document.EventAccessRequestDocument;
 import com.example.Event.infrastructure.persistence.document.EventActivityLogDocument;
 import com.example.Event.infrastructure.persistence.document.EventDocument;
 import com.example.Event.infrastructure.persistence.document.EventMediaApprovalDocument;
+import com.example.Event.infrastructure.persistence.document.OrphanedMediaLogDocument;
 import com.example.Event.infrastructure.persistence.repository.EventAccessRequestRepository;
 import com.example.Event.infrastructure.persistence.repository.EventMediaApprovalRepository;
 import com.example.Event.infrastructure.persistence.repository.EventRepository;
-import com.example.Event.infrastructure.client.MediaServiceClient;
+import com.example.Event.infrastructure.persistence.repository.OrphanedMediaLogRepository;
 import com.example.Event.shared.enums.AccessStatus;
+import com.example.Event.shared.enums.ActivityVisibility;
 import com.example.Event.shared.enums.ApprovalStatus;
+import com.example.Event.shared.enums.EventScope;
 import com.example.Event.shared.enums.EventStatus;
 import com.example.Event.shared.enums.EventVisibility;
 import com.example.Event.shared.exception.DomainValidationException;
 import com.example.Event.shared.exception.ForbiddenOperationException;
 import com.example.Event.shared.exception.ResourceNotFoundException;
+import com.example.Event.shared.util.PaginationPolicy;
+import com.example.Event.shared.util.PurgeWindowGuard;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import com.example.Event.shared.enums.MediaDomain;
 import org.bson.types.ObjectId;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.Instant;
@@ -49,8 +58,12 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Map;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -62,11 +75,18 @@ public class EventServiceImpl implements IEventService {
     private final EventRepository eventRepository;
     private final EventMediaApprovalRepository eventMediaApprovalRepository;
     private final EventAccessRequestRepository eventAccessRequestRepository;
+    private final OrphanedMediaLogRepository orphanedMediaLogRepository;
     private final MediaServiceClient mediaServiceClient;
     private final IEventCollaboratorService collaboratorService;
     private final IEventCoverService eventCoverService;
     private final EventMapper eventMapper;
     private final IEventActivityLogService activityLogService;
+    private final EventMediaSupport mediaSupport;
+    private final PurgeWindowGuard purgeWindowGuard;
+    private final UserIntegrationService userIntegrationService;
+    private final EventQueryExecutor eventQueryExecutor;
+    private final EventDeletionTransactionHelper eventDeletionTransactionHelper;
+    private final PaginationPolicy paginationPolicy;
 
     @Override
     public EventCreateResponse createEvent(EventRequest request, MultipartFile coverMedia, String userId) {
@@ -78,9 +98,11 @@ public class EventServiceImpl implements IEventService {
         EventDocument event = eventMapper.toDocument(request);
         event.setId(preAssignedEventId);
         event.setOwnerUserId(userId);
-        event.setEventDate(parseEventDate(request.eventDate(), true));
+        event.setEventDate(parseOptionalEventDate(request.eventDate()));
         event.setStatus(EventStatus.ACTIVE);
         event.setCoverImageId(coverMediaId);
+        event.setModerationEnabled(request.moderationEnabledOrDefault());
+        event.setActivityVisibility(request.resolvedActivityVisibility());
         Instant now = Instant.now();
         event.setCreatedAt(now);
         event.setUpdatedAt(now);
@@ -94,27 +116,26 @@ public class EventServiceImpl implements IEventService {
             throw ex;
         }
 
-        // Record activity log for EVENT_CREATED
+        String actorName = userIntegrationService.getUserDisplayName(userId);
         activityLogService.logActivity(EventActivityLogDocument.builder()
                 .eventId(savedEvent.getId())
                 .eventTitle(savedEvent.getTitle())
                 .ownerUserId(userId)
                 .actorUserId(userId)
-                .actorName(userId)
+                .actorName(actorName)
                 .actorRole("OWNER")
                 .actionType("EVENT_CREATED")
                 .details("Event created: " + savedEvent.getTitle())
                 .timestamp(now)
                 .build());
 
-        // Record activity log for COVER_UPLOADED if cover was provided
         if (coverMediaId != null && coverMedia != null) {
             activityLogService.logActivity(EventActivityLogDocument.builder()
                     .eventId(savedEvent.getId())
                     .eventTitle(savedEvent.getTitle())
                     .ownerUserId(userId)
                     .actorUserId(userId)
-                    .actorName(userId)
+                    .actorName(actorName)
                     .actorRole("OWNER")
                     .actionType("COVER_UPLOADED")
                     .details("Cover photo uploaded")
@@ -137,125 +158,222 @@ public class EventServiceImpl implements IEventService {
 
     @Override
     public List<EventSummaryResponse> getGlobalEvents(String userId) {
-        List<EventDocument> allEvents = new ArrayList<>(eventRepository.findByVisibilityIn(List.of(EventVisibility.PUBLIC, EventVisibility.PROTECTED)));
-
-        Map<String, String> statusByEventId = Collections.emptyMap();
-
-        if (hasText(userId)) {
-            List<EventDocument> userEvents = eventRepository.findByOwnerUserId(userId);
-            Set<String> visibleEventIds = allEvents.stream()
-                    .map(EventDocument::getId)
-                    .collect(Collectors.toSet());
-
-            for (EventDocument event : userEvents) {
-                if (!visibleEventIds.contains(event.getId())) {
-                    allEvents.add(event);
-                }
-            }
-
-            // Single batch lookup for all access requests made by this requester
-            statusByEventId = eventAccessRequestRepository.findByRequesterUserId(userId).stream()
-                    .collect(Collectors.toMap(
-                            EventAccessRequestDocument::getEventId,
-                            r -> r.getStatus() != null ? r.getStatus().name() : "NONE",
-                            (existing, replacement) -> existing
-                    ));
-        }
-
-        final Map<String, String> finalStatusMap = statusByEventId;
-        final boolean isAuthenticated = hasText(userId);
-
-        return allEvents.stream()
-                .map(event -> {
-                    String status;
-                    boolean isOwner = isAuthenticated && userId.equals(event.getOwnerUserId());
-                    if (isOwner) {
-                        status = "OWNER";
-                    } else if (isAuthenticated && collaboratorService.isCollaborator(event.getId(), userId)) {
-                        status = "COLLABORATOR";
-                    } else if (event.getVisibility() == EventVisibility.PUBLIC) {
-                        status = "APPROVED";
-                    } else if (finalStatusMap.containsKey(event.getId())) {
-                        status = finalStatusMap.get(event.getId());
-                    } else {
-                        status = "NONE";
-                    }
-                    return eventMapper.toSummaryWithAccess(event, status, isOwner);
-                })
-                .toList();
+        return getEvents(userId, EventScope.GLOBAL, null, null, null, "newest", Pageable.unpaged()).getContent();
     }
 
     @Override
     public List<EventSummaryResponse> getMyEvents(String userId) {
-        return eventRepository.findByOwnerUserId(userId).stream()
-                .map(eventMapper::toOwnerSummary)
-                .toList();
+        return getEvents(userId, EventScope.MY_EVENTS, null, null, null, "newest", Pageable.unpaged()).getContent();
     }
 
     @Override
     public Page<EventSummaryResponse> getMyEvents(String userId, Pageable pageable) {
-        return eventRepository.findByOwnerUserId(userId, pageable)
-                .map(eventMapper::toOwnerSummary);
+        return getEvents(userId, EventScope.MY_EVENTS, null, null, null, "newest", pageable);
     }
 
     @Override
     public Page<EventSummaryResponse> getGlobalEvents(String userId, Pageable pageable) {
-        return getGlobalEvents(userId, null, pageable);
+        return getEvents(userId, EventScope.GLOBAL, null, null, null, "newest", pageable);
     }
 
     @Override
     public Page<EventSummaryResponse> getGlobalEvents(String userId, EventVisibility visibility, Pageable pageable) {
-        Page<EventDocument> eventPage;
-        if (visibility != null) {
-            if (visibility == EventVisibility.PRIVATE) {
-                if (hasText(userId)) {
-                    eventPage = eventRepository.findByOwnerUserIdAndVisibility(userId, EventVisibility.PRIVATE, pageable);
-                } else {
-                    eventPage = Page.empty(pageable);
-                }
-            } else {
-                eventPage = eventRepository.findByVisibility(visibility, pageable);
+        return getEvents(userId, EventScope.GLOBAL, visibility, null, null, "newest", pageable);
+    }
+
+    @Override
+    public List<EventSummaryResponse> getCollaboratingEvents(String userId) {
+        return getEvents(userId, EventScope.COLLABORATING, null, null, null, "newest", Pageable.unpaged()).getContent();
+    }
+
+    @Override
+    public List<EventSummaryResponse> getDeletedEvents(String userId) {
+        return getEvents(userId, EventScope.DELETED, null, null, null, "newest", Pageable.unpaged()).getContent();
+    }
+
+    @Override
+    public Page<EventSummaryResponse> getPublicProfileEvents(String targetUserId, Integer page, Integer size) {
+        Sort deterministicSort = Sort.by(
+                new Sort.Order(Sort.Direction.DESC, "createdAt"),
+                Sort.Order.asc("_id"));
+        return getPublicProfileEvents(targetUserId, paginationPolicy.resolve(page, size, deterministicSort));
+    }
+
+    @Override
+    public Page<EventSummaryResponse> getPublicProfileEvents(String targetUserId, Pageable pageable) {
+        Sort deterministicSort = Sort.by(
+                new Sort.Order(Sort.Direction.DESC, "createdAt"),
+                Sort.Order.asc("_id"));
+        Pageable resolvedPageable = paginationPolicy.clamp(pageable, deterministicSort);
+        if (!hasText(targetUserId) || !userIntegrationService.isUserProfilePublic(targetUserId)) {
+            return Page.empty(resolvedPageable);
+        }
+        Page<EventDocument> pageResult = eventRepository
+                .findByOwnerUserIdAndDeletedAtIsNullAndStatusNotAndVisibilityIn(
+                        targetUserId,
+                        EventStatus.DELETED,
+                        List.of(EventVisibility.PUBLIC, EventVisibility.PROTECTED),
+                        resolvedPageable);
+        List<EventSummaryResponse> mapped = toSummaryList(pageResult.getContent(), null);
+        return new PageImpl<>(mapped, resolvedPageable, pageResult.getTotalElements());
+    }
+
+    @Override
+    public Page<EventActivityLogResponse> getEventActivity(String eventId, String userId, Integer page, Integer size) {
+        EventDocument event = findEventEntity(eventId);
+        ActivityVisibility policy = event.resolvedActivityVisibility();
+        boolean isOwner = isOwner(event, userId);
+        boolean isCollab = isDocumentCollaborator(event, userId);
+
+        boolean allowed = switch (policy) {
+            case OWNER_ONLY -> isOwner;
+            case OWNER_AND_COLLABORATORS -> isOwner || isCollab;
+            case EVERYONE_WITH_ACCESS -> isOwner || isCollab
+                    || event.getVisibility() == EventVisibility.PUBLIC
+                    || (event.getVisibility() == EventVisibility.PROTECTED && hasText(userId) && isUserApproved(eventId, userId));
+        };
+        if (!allowed) {
+            throw new ForbiddenOperationException("You do not have permission to view this event's activity log");
+        }
+        return activityLogService.getEventActivities(eventId, page, size);
+    }
+
+    @Override
+    public Page<EventSummaryResponse> getEvents(
+            String userId, EventScope scope, EventVisibility visibility,
+            String accessStatus, String search, String sort, Integer page, Integer size) {
+        Pageable resolved = paginationPolicy.resolve(page, size);
+        return getEvents(userId, scope, visibility, accessStatus, search, sort, resolved);
+    }
+
+    @Override
+    public Page<EventSummaryResponse> getEvents(
+            String userId, EventScope scope, EventVisibility visibility,
+            String accessStatus, String search, String sort, Pageable pageable) {
+        EventQueryExecutor.EventQueryResult queryResult = eventQueryExecutor.executePagedQuery(
+                userId, scope, visibility, accessStatus, search, sort, pageable);
+        Page<EventDocument> docPage = queryResult.page();
+        List<EventDocument> pageDocs = docPage.getContent();
+        if (pageDocs.isEmpty()) {
+            return pageable != null && pageable.isPaged()
+                    ? new PageImpl<>(List.of(), docPage.getPageable(), docPage.getTotalElements())
+                    : Page.empty();
+        }
+
+        boolean authenticated = hasText(userId);
+        Map<String, String> requesterStatusMap = queryResult.requesterStatusMap();
+        Map<String, EventMediaBreakdown> breakdowns = resolveMediaBreakdowns(pageDocs);
+        List<EventSummaryResponse> mapped = pageDocs.stream()
+                .map(event -> {
+                    boolean isOwner = authenticated && userId.equals(event.getOwnerUserId());
+                    String resolvedAccess = resolveUserAccessLabel(
+                            event, userId, authenticated, isOwner, requesterStatusMap);
+                    EventMediaBreakdown bd = breakdowns.getOrDefault(event.getId(), EventMediaBreakdown.ZERO);
+                    return eventMapper.toSummaryWithAccess(
+                            event,
+                            resolvedAccess,
+                            isOwner,
+                            null,
+                            bd.total(),
+                            bd.photos(),
+                            bd.videos());
+                })
+                .toList();
+
+        if (pageable == null || pageable.isUnpaged()) {
+            return new PageImpl<>(mapped);
+        }
+        return new PageImpl<>(mapped, docPage.getPageable(), docPage.getTotalElements());
+    }
+
+    private String resolveUserAccessLabel(
+            EventDocument event, String userId, boolean authenticated,
+            boolean isOwner, Map<String, String> requesterStatusMap) {
+        if (isOwner) {
+            return "OWNER";
+        }
+        if (authenticated && isDocumentCollaborator(event, userId)) {
+            return "COLLABORATOR";
+        }
+        if (event.getVisibility() == EventVisibility.PUBLIC) {
+            return "APPROVED";
+        }
+        return requesterStatusMap.getOrDefault(event.getId(), "NONE");
+    }
+
+    private record EventMediaBreakdown(long photos, long videos) {
+        static final EventMediaBreakdown ZERO = new EventMediaBreakdown(0L, 0L);
+
+        long total() {
+            return photos + videos;
+        }
+
+        EventMediaBreakdown add(boolean isVideo, long count) {
+            return isVideo
+                    ? new EventMediaBreakdown(photos, videos + count)
+                    : new EventMediaBreakdown(photos + count, videos);
+        }
+    }
+
+    private List<EventSummaryResponse> toSummaryList(List<EventDocument> events, String viewerUserId) {
+        Map<String, EventMediaBreakdown> breakdowns = resolveMediaBreakdowns(events);
+        return events.stream()
+                .map(event -> {
+                    boolean isOwner = hasText(viewerUserId) && viewerUserId.equals(event.getOwnerUserId());
+                    String status = isOwner ? "OWNER" : (event.getVisibility() == EventVisibility.PUBLIC ? "APPROVED" : "NONE");
+                    EventMediaBreakdown bd = breakdowns.getOrDefault(event.getId(), EventMediaBreakdown.ZERO);
+                    return eventMapper.toSummaryWithAccess(
+                            event, status, isOwner, null, bd.total(), bd.photos(), bd.videos());
+                })
+                .toList();
+    }
+
+    private Map<String, EventMediaBreakdown> resolveMediaBreakdowns(List<EventDocument> events) {
+        if (events == null || events.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<String> activeIds = new ArrayList<>();
+        List<String> deletedIds = new ArrayList<>();
+        for (EventDocument event : events) {
+            if (!hasText(event.getId())) {
+                continue;
             }
-        } else {
-            if (hasText(userId)) {
-                eventPage = eventRepository.findGlobalVisibleEvents(userId, pageable);
+            if (event.getStatus() == EventStatus.DELETED || event.getDeletedAt() != null) {
+                deletedIds.add(event.getId());
             } else {
-                eventPage = eventRepository.findByVisibilityIn(
-                        List.of(EventVisibility.PUBLIC, EventVisibility.PROTECTED), pageable);
+                activeIds.add(event.getId());
             }
         }
 
-        Map<String, String> statusByEventId = Collections.emptyMap();
-        if (hasText(userId) && !eventPage.isEmpty()) {
-            List<String> pageEventIds = eventPage.getContent().stream().map(EventDocument::getId).toList();
-            statusByEventId = eventAccessRequestRepository.findByRequesterUserId(userId).stream()
-                    .filter(r -> pageEventIds.contains(r.getEventId()))
-                    .collect(Collectors.toMap(
-                            EventAccessRequestDocument::getEventId,
-                            r -> r.getStatus() != null ? r.getStatus().name() : "NONE",
-                            (existing, replacement) -> existing
-                    ));
+        Map<String, EventMediaBreakdown> breakdowns = new HashMap<>();
+        if (!activeIds.isEmpty()) {
+            accumulateMediaBreakdowns(
+                    breakdowns,
+                    eventMediaApprovalRepository.countActiveMediaBreakdownByEventIds(activeIds, ApprovalStatus.APPROVED));
         }
+        if (!deletedIds.isEmpty()) {
+            accumulateMediaBreakdowns(
+                    breakdowns,
+                    eventMediaApprovalRepository.countDeletedWithEventMediaBreakdownByEventIds(deletedIds, ApprovalStatus.APPROVED));
+        }
+        return breakdowns;
+    }
 
-        final Map<String, String> finalStatusMap = statusByEventId;
-        final boolean isAuthenticated = hasText(userId);
-
-        return eventPage.map(event -> {
-            String status;
-            boolean isOwner = isAuthenticated && userId.equals(event.getOwnerUserId());
-            if (isOwner) {
-                status = "OWNER";
-            } else if (isAuthenticated && collaboratorService.isCollaborator(event.getId(), userId)) {
-                status = "COLLABORATOR";
-            } else if (event.getVisibility() == EventVisibility.PUBLIC) {
-                status = "APPROVED";
-            } else if (finalStatusMap.containsKey(event.getId())) {
-                status = finalStatusMap.get(event.getId());
-            } else {
-                status = "NONE";
-            }
-            return eventMapper.toSummaryWithAccess(event, status, isOwner);
-        });
+    private void accumulateMediaBreakdowns(
+            Map<String, EventMediaBreakdown> target,
+            List<EventMediaApprovalRepository.EventMediaTypeCountProjection> rows) {
+        if (rows == null) {
+            return;
+        }
+        for (var row : rows) {
+            boolean isVideo = EventMediaSupport.isVideoMedia(row.mediaType(), row.mimeType(), null);
+            target.merge(
+                    row.eventId(),
+                    EventMediaBreakdown.ZERO.add(isVideo, row.count()),
+                    (existing, delta) -> new EventMediaBreakdown(
+                            existing.photos() + delta.photos(),
+                            existing.videos() + delta.videos()));
+        }
     }
 
     @Override
@@ -270,18 +388,28 @@ public class EventServiceImpl implements IEventService {
                 && !isOwner(event, userId)
                 && !isDocumentCollaborator(event, userId)
                 && (!hasText(userId) || !isUserApproved(eventId, userId))) {
-            return eventMapper.toResponse(
-                    event,
-                    AccessStatus.NO_ACCESS,
-                    true,
+            return enrichEventResponse(event, AccessStatus.NO_ACCESS, true,
                     "This event is protected. You need to request access to view media.");
         }
 
-        return eventMapper.toResponse(
-                event,
-                AccessStatus.APPROVED,
-                null,
-                null);
+        return enrichEventResponse(event, AccessStatus.APPROVED, null, null);
+    }
+
+    private EventResponse enrichEventResponse(EventDocument event, AccessStatus accessStatus,
+                                              Boolean requiresApproval, String message) {
+        EventResponse base = eventMapper.toResponse(event, accessStatus, requiresApproval, message);
+        UserIntegrationService.UserProfile ownerProfile = userIntegrationService.getUserProfile(event.getOwnerUserId());
+        EventMediaBreakdown bd = resolveMediaBreakdowns(List.of(event))
+                .getOrDefault(event.getId(), EventMediaBreakdown.ZERO);
+        return new EventResponse(
+                base.eventId(), base.id(), base.ownerUserId(),
+                ownerProfile.displayName(), ownerProfile.username(),
+                base.title(), base.description(), base.coverImageId(), base.eventDate(),
+                base.visibility(), base.moderationEnabled(), base.activityVisibility(),
+                base.collaborators(), base.status(), base.createdAt(), base.deletedAt(), base.scheduledPurgeAt(),
+                bd.total(), base.accessStatus(), base.requiresApproval(), base.message(),
+                bd.photos(), bd.videos()
+        );
     }
 
     @Override
@@ -298,27 +426,31 @@ public class EventServiceImpl implements IEventService {
 
         validateUpdatePayload(eventDetails);
 
+        String ownerUserId = existingEvent.getOwnerUserId();
         String oldMediaId = existingEvent.getCoverImageId();
-        String newMediaId = eventCoverService.uploadCover(eventId, existingEvent.getTitle(), coverMedia, userId);
+        String newMediaId = eventCoverService.uploadCover(eventId, existingEvent.getTitle(), coverMedia, ownerUserId);
 
         EventDocument updatedEvent;
         try {
             updatedEvent = executeEventUpdate(eventId, eventDetails, newMediaId);
         } catch (Exception ex) {
-            eventCoverService.compensateCoverUpload(newMediaId, userId, true, eventId);
+            eventCoverService.compensateCoverUpload(newMediaId, ownerUserId, true, eventId);
             throw ex;
         }
 
+        String actorRole = mediaSupport.resolveActorRole(updatedEvent, userId);
+        String actorName = userIntegrationService.getUserDisplayName(userId);
+
         if (newMediaId != null && !newMediaId.equals(oldMediaId)) {
-            eventCoverService.deleteOldCoverIfReplaced(eventId, userId, oldMediaId, newMediaId);
+            eventCoverService.deleteOldCoverIfReplaced(eventId, ownerUserId, oldMediaId, newMediaId);
             if (coverMedia != null) {
                 activityLogService.logActivity(EventActivityLogDocument.builder()
                         .eventId(eventId)
                         .eventTitle(updatedEvent.getTitle())
-                        .ownerUserId(updatedEvent.getOwnerUserId())
+                        .ownerUserId(ownerUserId)
                         .actorUserId(userId)
-                        .actorName(userId)
-                        .actorRole("OWNER")
+                        .actorName(actorName)
+                        .actorRole(actorRole)
                         .actionType("COVER_UPLOADED")
                         .details("Event cover replaced: " + coverMedia.getOriginalFilename())
                         .mediaId(newMediaId)
@@ -331,33 +463,132 @@ public class EventServiceImpl implements IEventService {
             }
         }
 
-        // Activity log for EVENT_UPDATED
         activityLogService.logActivity(EventActivityLogDocument.builder()
                 .eventId(eventId)
                 .eventTitle(updatedEvent.getTitle())
-                .ownerUserId(updatedEvent.getOwnerUserId())
+                .ownerUserId(ownerUserId)
                 .actorUserId(userId)
-                .actorName(userId)
-                .actorRole("OWNER")
+                .actorName(actorName)
+                .actorRole(actorRole)
                 .actionType("EVENT_UPDATED")
                 .details("Event details updated")
                 .timestamp(Instant.now())
                 .build());
 
-        return eventMapper.toResponse(updatedEvent);
+        return enrichEventResponse(updatedEvent, AccessStatus.APPROVED, null, null);
     }
 
     @Override
     public EventDeleteResponse deleteEvent(String eventId, String userId) {
-        log.info("Deleting event and associated data: {}", eventId);
+        purgeWindowGuard.assertNotInNightlyPurgeWindow("Deleting event");
         EventDocument event = findEventEntity(eventId);
         if (!event.getOwnerUserId().equals(userId)) {
             throw new ForbiddenOperationException("Only the event owner can delete this event");
         }
 
-        deleteEventCascade(event);
-        log.info("Event deleted successfully: {}", eventId);
-        return eventMapper.toDeleteResponse(eventId, "Event deleted successfully");
+        Instant now = Instant.now();
+        Instant purgeDeadline = purgeWindowGuard.currentDayPurgeDeadline();
+        event.setStatus(EventStatus.DELETED);
+        event.setDeletedAt(now);
+        event.setScheduledPurgeAt(purgeDeadline);
+        event.setDeletedByUserId(userId);
+        event.setUpdatedAt(now);
+        eventRepository.save(event);
+
+        List<EventMediaApprovalDocument> activeApprovals = eventMediaApprovalRepository.findByEventIdAndDeletedAtIsNull(eventId);
+        List<String> mediaIdsToSoftDelete = new ArrayList<>();
+        for (EventMediaApprovalDocument approval : activeApprovals) {
+            approval.setDeletedAt(now);
+            approval.setDeletedWithEvent(true);
+            approval.setUpdatedAt(now);
+            if (hasText(approval.getMediaId())) {
+                mediaIdsToSoftDelete.add(approval.getMediaId());
+            }
+        }
+        if (!activeApprovals.isEmpty()) {
+            eventMediaApprovalRepository.saveAll(activeApprovals);
+        }
+        if (hasText(event.getCoverImageId())) {
+            mediaIdsToSoftDelete.add(event.getCoverImageId());
+        }
+        if (!mediaIdsToSoftDelete.isEmpty()) {
+            try {
+                mediaServiceClient.deleteMediaBulk(mediaIdsToSoftDelete.stream().distinct().toList(), event.getOwnerUserId());
+            } catch (Exception ex) {
+                log.warn("Failed bulk soft-deleting media on event {} delete: {}", eventId, ex.getMessage());
+            }
+        }
+        return eventMapper.toDeleteResponse(eventId, "Event moved to Deleted Events until 11:55 PM IST");
+    }
+
+    @Override
+    public EventResponse restoreEvent(String eventId, String userId) {
+        purgeWindowGuard.assertNotInNightlyPurgeWindow("Restoring deleted event");
+        EventDocument event = mediaSupport.requireEventIncludingDeleted(eventId);
+        if (!event.getOwnerUserId().equals(userId)) {
+            throw new ForbiddenOperationException("Only the event owner can restore this event");
+        }
+        if (event.getStatus() != EventStatus.DELETED && event.getDeletedAt() == null) {
+            return enrichEventResponse(event, AccessStatus.APPROVED, null, null);
+        }
+        if (event.getScheduledPurgeAt() != null && !event.getScheduledPurgeAt().isAfter(purgeWindowGuard.now())) {
+            throw new DomainValidationException("Event recovery deadline has passed (11:55 PM IST cutoff)");
+        }
+
+        String ownerId = event.getOwnerUserId();
+        if (hasText(event.getCoverImageId())) {
+            try {
+                mediaServiceClient.restoreMedia(event.getCoverImageId(), ownerId);
+            } catch (Exception ex) {
+                log.warn("Cover media {} could not be restored for event {} (likely permanently purged): {}",
+                        event.getCoverImageId(), eventId, ex.getMessage());
+                event.setCoverImageId(null);
+            }
+        }
+
+        List<EventMediaApprovalDocument> deletedApprovals = eventMediaApprovalRepository.findByEventIdAndDeletedAtIsNotNull(eventId);
+        List<EventMediaApprovalDocument> restoredApprovals = new ArrayList<>();
+        List<EventMediaApprovalDocument> purgedApprovals = new ArrayList<>();
+        for (EventMediaApprovalDocument approval : deletedApprovals) {
+            if (!Boolean.TRUE.equals(approval.getDeletedWithEvent())) {
+                continue;
+            }
+            try {
+                mediaServiceClient.restoreMedia(approval.getMediaId(), ownerId);
+                approval.setDeletedAt(null);
+                approval.setDeletedWithEvent(false);
+                approval.setUpdatedAt(Instant.now());
+                restoredApprovals.add(approval);
+            } catch (Exception ex) {
+                log.warn("Skipping permanently purged media {} on restore of event {}: {}",
+                        approval.getMediaId(), eventId, ex.getMessage());
+                purgedApprovals.add(approval);
+            }
+        }
+        if (!restoredApprovals.isEmpty()) {
+            eventMediaApprovalRepository.saveAll(restoredApprovals);
+        }
+        if (!purgedApprovals.isEmpty()) {
+            eventMediaApprovalRepository.deleteAll(purgedApprovals);
+        }
+
+        event.setStatus(EventStatus.ACTIVE);
+        event.setDeletedAt(null);
+        event.setScheduledPurgeAt(null);
+        event.setDeletedByUserId(null);
+        event.setUpdatedAt(Instant.now());
+        EventDocument restored = eventRepository.save(event);
+        return enrichEventResponse(restored, AccessStatus.APPROVED, null, "Event restored with intact media");
+    }
+
+    @Override
+    public EventDeleteResponse permanentlyDeleteEvent(String eventId, String userId) {
+        EventDocument event = mediaSupport.requireEventIncludingDeleted(eventId);
+        if (!event.getOwnerUserId().equals(userId)) {
+            throw new ForbiddenOperationException("Only the event owner can permanently delete this event");
+        }
+        permanentlyDeleteCascade(event);
+        return eventMapper.toDeleteResponse(eventId, "Event and all attached media permanently deleted");
     }
 
     @Override
@@ -379,7 +610,12 @@ public class EventServiceImpl implements IEventService {
         }
 
         EventDocument event = findEventEntity(eventId);
-        event.setModerationEnabled(Boolean.TRUE.equals(request.moderationEnabled()));
+        if (request.moderationEnabled() != null) {
+            event.setModerationEnabled(request.moderationEnabled());
+        }
+        if (request.activityVisibility() != null) {
+            event.setActivityVisibility(request.activityVisibility());
+        }
         event.setUpdatedAt(Instant.now());
         eventRepository.save(event);
         return eventMapper.toSettingsResponse(event);
@@ -387,84 +623,34 @@ public class EventServiceImpl implements IEventService {
 
     @Override
     public List<EventSummaryResponse> getEventsWithPendingRequests(String userId) {
-        log.info("🔍 Getting events with pending requests for user: {}", userId);
-        List<EventDocument> userEvents = eventRepository.findByOwnerUserId(userId);
-        if (userEvents.isEmpty()) {
-            return List.of();
-        }
-
-        List<String> eventIds = userEvents.stream().map(EventDocument::getId).toList();
-
-        // Fetch all pending requests for all relevant events in exactly ONE batched query
-        Map<String, Long> pendingCountByEventId = eventAccessRequestRepository
-                .findByEventIdInAndStatus(eventIds, ApprovalStatus.PENDING)
-                .stream()
-
-                .collect(Collectors.groupingBy(
-                        EventAccessRequestDocument::getEventId,
-                        Collectors.counting()
-                ));
-
-        return userEvents.stream()
-                .filter(event -> pendingCountByEventId.containsKey(event.getId()))
-                .map(event -> eventMapper.toOwnerSummaryWithPendingCount(
-                        event,
-                        pendingCountByEventId.get(event.getId()).intValue()
-                ))
-                .toList();
+        return getEvents(userId, EventScope.PENDING_REQUESTS, null, null, null, "newest", Pageable.unpaged()).getContent();
     }
 
     @Override
     public Page<EventSummaryResponse> getEventsWithPendingRequests(String userId, Pageable pageable) {
-        log.info("Getting paginated events with pending requests for user: {}", userId);
-        if (!hasText(userId)) {
-            return Page.empty(pageable);
-        }
-        List<EventDocument> ownedEvents = eventRepository.findByOwnerUserId(userId);
-        if (ownedEvents.isEmpty()) {
-            return Page.empty(pageable);
-        }
-
-        List<String> ownedEventIds = ownedEvents.stream()
-                .map(EventDocument::getId)
-                .toList();
-
-        List<EventAccessRequestDocument> pendingRequests = eventAccessRequestRepository
-                .findByEventIdInAndStatus(ownedEventIds, ApprovalStatus.PENDING);
-
-        if (pendingRequests.isEmpty()) {
-            return Page.empty(pageable);
-        }
-
-        Map<String, Long> pendingCountByEventId = pendingRequests.stream()
-                .collect(Collectors.groupingBy(EventAccessRequestDocument::getEventId, Collectors.counting()));
-
-        List<String> eventIdsWithPending = List.copyOf(pendingCountByEventId.keySet());
-
-        Page<EventDocument> eventsPage = eventRepository.findByOwnerUserIdAndIdIn(userId, eventIdsWithPending, pageable);
-        return eventsPage.map(event -> eventMapper.toOwnerSummaryWithPendingCount(
-                event,
-                pendingCountByEventId.getOrDefault(event.getId(), 0L).intValue()
-        ));
+        return getEvents(userId, EventScope.PENDING_REQUESTS, null, null, null, "newest", pageable);
     }
 
     private EventDocument findEventEntity(String eventId) {
-        return eventRepository.findById(eventId)
-                .orElseThrow(() -> new ResourceNotFoundException("Event not found: " + eventId));
+        return mediaSupport.requireEvent(eventId);
     }
 
-    @Transactional
-    protected EventDocument executeEventUpdate(
+    private EventDocument executeEventUpdate(
             String eventId,
             EventUpdateRequest eventDetails,
             String newMediaId) {
         EventDocument event = findEventEntity(eventId);
 
         event.setTitle(eventDetails.title().trim());
-        event.setDescription(eventDetails.description() != null ? eventDetails.description().trim() : "");
-        event.setEventDate(parseEventDate(eventDetails.eventDate(), false));
+        event.setDescription(eventDetails.description() != null ? eventDetails.description().trim() : null);
+        event.setEventDate(parseOptionalEventDate(eventDetails.eventDate()));
         event.setVisibility(eventDetails.visibility());
-        event.setModerationEnabled(Boolean.TRUE.equals(eventDetails.moderationEnabled()));
+        if (eventDetails.moderationEnabled() != null) {
+            event.setModerationEnabled(eventDetails.moderationEnabled());
+        }
+        if (eventDetails.activityVisibility() != null) {
+            event.setActivityVisibility(eventDetails.activityVisibility());
+        }
         if (newMediaId != null && !newMediaId.isBlank()) {
             event.setCoverImageId(newMediaId);
         }
@@ -475,44 +661,42 @@ public class EventServiceImpl implements IEventService {
         return updatedEvent;
     }
 
-    private void deleteEventCascade(EventDocument event) {
+    private void permanentlyDeleteCascade(EventDocument event) {
         String eventId = event.getId();
         String ownerId = event.getOwnerUserId();
-        log.info("Deleting event and associated data: {}", eventId);
-
         List<EventMediaApprovalDocument> approvals = eventMediaApprovalRepository.findByEventId(eventId);
-        if (!approvals.isEmpty()) {
-            List<String> mediaIds = approvals.stream()
-                    .map(EventMediaApprovalDocument::getMediaId)
-                    .filter(id -> id != null && !id.isBlank())
-                    .toList();
-
-            if (!mediaIds.isEmpty()) {
-                try {
-                    mediaServiceClient.deleteMediaBulk(mediaIds, ownerId);
-                    log.info("Bulk deleted {} remote media files for event {}", mediaIds.size(), eventId);
-                } catch (Exception e) {
-                    log.error("Failed to bulk delete remote media for event {}: {}", eventId, e.getMessage(), e);
-                }
+        List<String> allMediaIds = new ArrayList<>();
+        for (EventMediaApprovalDocument approval : approvals) {
+            if (hasText(approval.getMediaId())) {
+                allMediaIds.add(approval.getMediaId());
             }
         }
-
-        executeDatabaseDeletions(eventId, approvals);
-    }
-
-    @Transactional
-    protected void executeDatabaseDeletions(String eventId, List<EventMediaApprovalDocument> approvals) {
-        eventMediaApprovalRepository.deleteAll(approvals);
-        eventAccessRequestRepository.deleteAll(eventAccessRequestRepository.findByEventId(eventId));
-        eventRepository.deleteById(eventId);
+        if (hasText(event.getCoverImageId())) {
+            allMediaIds.add(event.getCoverImageId());
+        }
+        for (String mediaId : allMediaIds.stream().distinct().toList()) {
+            try {
+                mediaServiceClient.permanentlyDeleteMedia(mediaId, ownerId);
+            } catch (Exception e) {
+                log.warn("Failed permanent delete for media {} during event {} purge (recording reconciliation): {}",
+                        mediaId, eventId, e.getMessage());
+                orphanedMediaLogRepository.save(OrphanedMediaLogDocument.builder()
+                        .eventId(eventId)
+                        .oldMediaId(mediaId)
+                        .userId(ownerId)
+                        .permanent(true)
+                        .errorMessage(e.getMessage())
+                        .createdAt(Instant.now())
+                        .build());
+            }
+        }
+        eventDeletionTransactionHelper.deleteEventCascadeRecords(eventId, approvals);
     }
 
     private void validateCreatePayload(EventRequest request) {
-        if (request.title() == null || request.title().trim().isEmpty()
-                || request.description() == null || request.description().trim().isEmpty()) {
-            throw new DomainValidationException("Title and description are required");
+        if (request.title() == null || request.title().trim().isEmpty()) {
+            throw new DomainValidationException("Title is required");
         }
-
         request.resolvedVisibility();
     }
 
@@ -523,54 +707,36 @@ public class EventServiceImpl implements IEventService {
         if (eventDetails.description() != null && eventDetails.description().length() > 2000) {
             throw new DomainValidationException("Description must not exceed 2000 characters");
         }
-        if (eventDetails.eventDate() == null || eventDetails.eventDate().trim().isEmpty()) {
-            throw new DomainValidationException("Event date is required");
-        }
         if (eventDetails.visibility() == null) {
             throw new DomainValidationException("Visibility is required");
         }
     }
 
-    private Instant parseEventDate(String eventDateStr, boolean allowFallbackToNow) {
+    private Instant parseOptionalEventDate(String eventDateStr) {
         if (eventDateStr == null || eventDateStr.trim().isEmpty()) {
-            if (allowFallbackToNow) {
-                return Instant.now();
-            }
-            throw new DomainValidationException("Event date is required");
+            return null;
         }
-
         String trimmed = eventDateStr.trim();
-        // 1. Primary format: Date-only (YYYY-MM-DD) from <input type="date">
         try {
             return LocalDate.parse(trimmed).atStartOfDay(ZoneId.of("UTC")).toInstant();
         } catch (Exception ignored) {
         }
-
-        // 2. Fallbacks for ISO Instant or datetime strings
         String normalized = trimmed.replace(" ", "T");
         try {
             return Instant.parse(normalized);
         } catch (Exception ignored) {
         }
-
         try {
             return LocalDateTime.parse(normalized).atZone(ZoneId.of("UTC")).toInstant();
         } catch (Exception ignored) {
         }
-
         try {
             return ZonedDateTime.parse(normalized).toInstant();
         } catch (Exception ignored) {
         }
-
         try {
             return OffsetDateTime.parse(normalized).toInstant();
         } catch (Exception ignored) {
-        }
-
-        if (allowFallbackToNow) {
-            log.warn("Failed to parse event date: {}, using current time", eventDateStr);
-            return Instant.now();
         }
         throw new DomainValidationException("Invalid event date format: " + eventDateStr);
     }
@@ -598,10 +764,6 @@ public class EventServiceImpl implements IEventService {
         }
         return event.getCollaborators().stream()
                 .anyMatch(collaborator -> userId.equals(collaborator.getUserId()));
-    }
-
-    private String normalizeBlankToNull(String value) {
-        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private boolean hasText(String value) {

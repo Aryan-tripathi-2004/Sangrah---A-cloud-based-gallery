@@ -17,5 +17,13 @@ public record RegisterRequest(
         String password,
 
         @NotBlank(message = "Display name is required")
-        String displayName
+        @NotBlank(message = "Display name is required")
+        String displayName,
+
+        @NotBlank(message = "Username is required")
+        @jakarta.validation.constraints.Pattern(
+                regexp = "^[a-zA-Z0-9._-]{3,24}$",
+                message = "Username must be 3-24 characters using letters, numbers, '.', '_', or '-'"
+        )
+        String username
 ) {}

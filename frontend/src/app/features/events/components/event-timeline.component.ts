@@ -1,122 +1,171 @@
-import { Component, OnInit, inject, ChangeDetectionStrategy, signal, computed, DestroyRef, input } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  OnInit,
+  computed,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-
-import { EventService, EventMediaStatus } from '../event.service';
-import { EventApiService } from '../../../core/api/services/event-api.service';
+import { from, throwError } from 'rxjs';
+import { catchError, concatMap, map, toArray } from 'rxjs/operators';
 import { MediaItem } from '../../../core/api/models/api.models';
+import { EventApiService } from '../../../core/api/services/event-api.service';
+import { extractErrorMessage } from '../../../core/errors/api-error.model';
+import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
+import {
+  BulkDownloadMode,
+  FloatingSelectionBarComponent,
+} from '../../../shared/components/floating-selection-bar/floating-selection-bar.component';
+import { MasonryMediaCardComponent } from '../../../shared/components/masonry-media-card/masonry-media-card.component';
+import { MediaDownloadService } from '../../../shared/services/media-download.service';
+import { UiToastService } from '../../../shared/ui/toast.service';
 import { MediaPreviewModalComponent } from '../../gallery/components/media-preview-modal.component';
+import { EventMediaStatus, EventService } from '../event.service';
+
+export type EventMediaTypeFilter = 'all' | 'images' | 'videos';
 
 @Component({
   selector: 'app-event-timeline',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MediaPreviewModalComponent],
+  imports: [
+    CommonModule,
+    FormsModule,
+    MasonryMediaCardComponent,
+    MediaPreviewModalComponent,
+    ConfirmDialogComponent,
+    FloatingSelectionBarComponent,
+  ],
   templateUrl: './event-timeline.component.html',
 })
 export class EventTimelineComponent implements OnInit {
   readonly eventId = input.required<string>();
+  readonly canDelete = input<boolean>(false);
+  readonly canUpload = input<boolean>(false);
+  readonly uploadRequested = output<void>();
 
   private readonly eventService = inject(EventService);
   private readonly api = inject(EventApiService);
+  private readonly downloadService = inject(MediaDownloadService);
+  private readonly toast = inject(UiToastService);
   private readonly destroyRef = inject(DestroyRef);
 
+  readonly mediaTypeFilter = signal<EventMediaTypeFilter>('all');
   readonly sortBy = signal<'newest' | 'oldest'>('newest');
-  readonly tokenReady = signal(true);
-  readonly failedImageIds = signal<Set<string>>(new Set());
+  readonly searchQuery = signal<string>('');
 
-  // Preview modal state
   readonly previewOpen = signal(false);
   readonly previewMedia = signal<MediaItem | null>(null);
   readonly previewFileUrl = signal<string | null>(null);
+  readonly pendingDeleteMediaId = signal<string | null>(null);
 
-  // Computed media states aligning with template bindings
+  readonly selectionMode = signal(false);
+  readonly selectedIds = signal<Set<string>>(new Set());
+  readonly selectedCount = computed(() => this.selectedIds().size);
+  readonly downloadMode = signal<BulkDownloadMode>('individual');
+  readonly bulkBusy = signal(false);
+  readonly pendingBulkDeleteIds = signal<string[]>([]);
+
   readonly approvedMedia = computed(() =>
     this.eventService.eventMedia().filter((m) => m.status === 'APPROVED')
   );
 
+  readonly imageCount = computed(() =>
+    this.approvedMedia().filter((m) => !this.isVideo(m)).length
+  );
+
+  readonly videoCount = computed(() =>
+    this.approvedMedia().filter((m) => this.isVideo(m)).length
+  );
+
+  readonly hasActiveFilters = computed(
+    () => this.mediaTypeFilter() !== 'all' || this.searchQuery().trim().length > 0
+  );
+
   readonly sortedMedia = computed(() => {
-    return [...this.approvedMedia()].sort((a, b) => {
+    const q = this.searchQuery().trim().toLowerCase();
+    const typeFilter = this.mediaTypeFilter();
+    let items = this.approvedMedia();
+
+    if (typeFilter === 'images') {
+      items = items.filter((m) => !this.isVideo(m));
+    } else if (typeFilter === 'videos') {
+      items = items.filter((m) => this.isVideo(m));
+    }
+
+    if (q) {
+      items = items.filter(
+        (m) =>
+          (m.fileName || '').toLowerCase().includes(q) ||
+          (m.uploaderName || '').toLowerCase().includes(q)
+      );
+    }
+    return [...items].sort((a, b) => {
       const ta = new Date(a.uploadedAt).getTime();
       const tb = new Date(b.uploadedAt).getTime();
       return this.sortBy() === 'newest' ? tb - ta : ta - tb;
     });
   });
 
+  clearFilters(): void {
+    this.mediaTypeFilter.set('all');
+    this.searchQuery.set('');
+  }
+
   readonly approvedCount = this.eventService.approvedCount;
-  readonly pendingCount = this.eventService.pendingCount;
-  readonly rejectedCount = this.eventService.rejectedCount;
   readonly hasMore = this.eventService.hasMoreEventMedia;
   readonly isLoading = this.eventService.loading;
-
-  loadMore(): void {
-    if (!this.isLoading() && this.hasMore()) {
-      this.eventService.loadMoreEventMedia(this.eventId(), 'timeline')
-        .pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe({
-          error: (error) => console.error('Failed to load more media:', error),
-        });
-    }
-  }
 
   ngOnInit(): void {
     const id = this.eventId();
     if (id && (this.eventService.eventMedia().length === 0 || this.eventService.currentMediaView() !== 'timeline')) {
-      this.eventService.loadEventMedia(id, 0, 50, false, 'timeline')
+      this.eventService
+        .loadEventMedia(id, 0, 50, false, 'timeline')
         .pipe(takeUntilDestroyed(this.destroyRef))
         .subscribe({
-          error: (error) => console.error('Failed to load media:', error),
+          error: (err) => this.toast.error(extractErrorMessage(err, 'Failed to load event media.')),
         });
     }
   }
 
-  toggleSort(): void {
-    this.sortBy.update((v) => (v === 'newest' ? 'oldest' : 'newest'));
+  loadMore(): void {
+    if (!this.isLoading() && this.hasMore()) {
+      this.eventService
+        .loadMoreEventMedia(this.eventId(), 'timeline')
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          error: (err) => this.toast.error(extractErrorMessage(err, 'Failed to load more photos.')),
+        });
+    }
   }
 
   isVideo(item: EventMediaStatus): boolean {
     if (item.mediaType === 'VIDEO') return true;
     const mime = (item.mimeType || '').toLowerCase();
     if (mime.startsWith('video/')) return true;
-    const name = (item.fileName || '').toLowerCase();
-    return /\.(mp4|webm|mov|ogg|m4v|mkv)$/i.test(name);
+    return /\.(mp4|webm|mov|ogg|m4v|mkv|avi)$/i.test(item.fileName || '');
   }
 
   getMediaUrl(mediaId: string): string {
-    return this.api.getEventMediaFile(this.eventId(), mediaId);
+    return this.api.getEventMediaFileUrl(this.eventId(), mediaId);
   }
 
-  onImageError(event: Event, media?: EventMediaStatus): void {
-    if (media) {
-      this.failedImageIds.update((set) => {
-        const next = new Set(set);
-        next.add(media.mediaId);
-        return next;
-      });
-    }
-  }
-
-  onMediaError(event: Event): void {
-    const el = event.target as HTMLVideoElement;
-    console.warn('Failed to load video media:', el?.currentSrc || el?.src);
-  }
-
-  onTileClick(event: MouseEvent, media: EventMediaStatus): void {
-    const target = event.target as HTMLElement | null;
-    if (!target) return;
-
-    if (target.closest('video') || target.closest('button') || target.closest('a') || (target.tagName === 'BUTTON')) {
-      return;
-    }
-
+  openMediaPreview(media: EventMediaStatus): void {
     const item: MediaItem = {
       id: media.mediaId,
       originalFileName: media.fileName || media.mediaId,
       mimeType: media.mimeType || 'application/octet-stream',
-      sizeBytes: 0,
+      sizeBytes: media.sizeBytes ?? 0,
       type: this.isVideo(media) ? 'VIDEO' : 'IMAGE',
       checksumSha256: '',
       metadata: {},
-      uploadedAt: media.uploadedAt
+      uploadedAt: media.uploadedAt,
     };
 
     this.previewMedia.set(item);
@@ -130,46 +179,192 @@ export class EventTimelineComponent implements OnInit {
     this.previewFileUrl.set(null);
   }
 
-  deleteMedia(event: MouseEvent, mediaId: string): void {
-    event.stopPropagation();
+  promptDelete(ev: MouseEvent, mediaId: string): void {
+    ev.stopPropagation();
+    this.pendingDeleteMediaId.set(mediaId);
+  }
 
-    // 1. Instant optimistic UI deletion (0ms latency)
-    this.eventService.eventMedia.update((list) => list.filter((m) => m.mediaId !== mediaId));
-    if (this.eventService.serverApprovedCount() !== null) {
-      this.eventService.serverApprovedCount.update((c) => Math.max(0, (c ?? 1) - 1));
-    }
-    this.closePreview();
+  onDownloadMedia(ev: MouseEvent, media: EventMediaStatus): void {
+    ev.stopPropagation();
+    const url = this.api.getEventMediaDownloadUrl(this.eventId(), media.mediaId);
+    this.downloadService
+      .downloadFile(url, media.fileName || 'media')
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        error: (err) => this.toast.error(extractErrorMessage(err, 'Failed to download media.')),
+      });
+  }
 
-    // 2. Trigger asynchronous server deletion in background
+  onDeleteFromPreview(item: MediaItem): void {
+    this.pendingDeleteMediaId.set(item.id);
+  }
+
+  confirmDeleteMedia(): void {
+    const mediaId = this.pendingDeleteMediaId();
+    if (!mediaId) return;
+    this.pendingDeleteMediaId.set(null);
+
     const id = this.eventId();
-    this.api.deleteEventMedia(id, mediaId).pipe(
-      takeUntilDestroyed(this.destroyRef)
-    ).subscribe({
-      error: (err) => {
-        console.error('Failed to delete media on server:', err);
-        // Only on error, reload state from backend to restore accurate state
-        this.eventService.loadEventMedia(id, 0, 50, false, 'timeline').subscribe();
+    this.api
+      .deleteEventMedia(id, mediaId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.removeMediaItemsFromState([mediaId]);
+          this.toast.success('Media removed from event.');
+        },
+        error: (err) => {
+          this.toast.error(extractErrorMessage(err, 'Failed to remove media from event.'));
+        },
+      });
+  }
+
+  toggleSelectionMode(): void {
+    if (this.selectionMode()) {
+      this.clearSelection();
+    } else {
+      this.selectionMode.set(true);
+    }
+  }
+
+  toggleSelectItem(mediaId: string): void {
+    this.selectedIds.update((curr) => {
+      const next = new Set(curr);
+      if (next.has(mediaId)) {
+        next.delete(mediaId);
+      } else {
+        next.add(mediaId);
       }
+      if (next.size > 0) {
+        this.selectionMode.set(true);
+      }
+      return next;
     });
   }
 
-  onDeleteFromPreview(mediaId: string): void {
-    // 1. Instant optimistic UI deletion (0ms latency)
-    this.eventService.eventMedia.update((list) => list.filter((m) => m.mediaId !== mediaId));
-    if (this.eventService.serverApprovedCount() !== null) {
-      this.eventService.serverApprovedCount.update((c) => Math.max(0, (c ?? 1) - 1));
-    }
-    this.closePreview();
+  selectAllVisible(): void {
+    const ids = this.sortedMedia().map((m) => m.mediaId);
+    this.selectedIds.set(new Set(ids));
+    this.selectionMode.set(true);
+  }
 
-    // 2. Trigger asynchronous server deletion in background
-    const id = this.eventId();
-    this.api.deleteEventMedia(id, mediaId).pipe(
-      takeUntilDestroyed(this.destroyRef)
-    ).subscribe({
-      error: (err) => {
-        console.error('Failed to delete media from preview on server:', err);
-        this.eventService.loadEventMedia(id, 0, 50, false, 'timeline').subscribe();
-      }
-    });
+  deselectAll(): void {
+    this.selectedIds.set(new Set());
+  }
+
+  clearSelection(): void {
+    this.selectedIds.set(new Set());
+    this.selectionMode.set(false);
+  }
+
+  onCardClick(media: EventMediaStatus): void {
+    if (this.selectionMode()) {
+      this.toggleSelectItem(media.mediaId);
+      return;
+    }
+    this.openMediaPreview(media);
+  }
+
+  downloadSelected(): void {
+    const ids = Array.from(this.selectedIds());
+    if (ids.length === 0) return;
+
+    const eventId = this.eventId();
+    if (this.downloadMode() === 'zip') {
+      this.bulkBusy.set(true);
+      this.api
+        .bulkDownloadEventMediaZip(eventId, ids)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (blob) => {
+            this.bulkBusy.set(false);
+            this.downloadService.saveBlobToDisk(blob, `sangrah-event-${ids.length}.zip`);
+            this.toast.success('ZIP download started.');
+          },
+          error: (err) => {
+            this.bulkBusy.set(false);
+            this.toast.error(extractErrorMessage(err, 'Failed to download ZIP archive.'));
+          },
+        });
+      return;
+    }
+
+    const lookup = new Map(this.approvedMedia().map((m) => [m.mediaId, m]));
+    const targets = ids.map((mediaId) => ({
+      url: this.api.getEventMediaDownloadUrl(eventId, mediaId),
+      fileName: lookup.get(mediaId)?.fileName || `media-${mediaId}`,
+    }));
+
+    this.bulkBusy.set(true);
+    this.downloadService
+      .downloadMultipleFiles(targets)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.bulkBusy.set(false);
+          this.toast.success(`Downloaded ${ids.length} file(s).`);
+        },
+        error: (err) => {
+          this.bulkBusy.set(false);
+          this.toast.error(extractErrorMessage(err, 'Some event media downloads failed.'));
+        },
+      });
+  }
+
+  promptBulkDelete(): void {
+    if (!this.canDelete() || this.bulkBusy()) return;
+    const ids = Array.from(this.selectedIds());
+    if (ids.length === 0) return;
+    this.pendingBulkDeleteIds.set(ids);
+  }
+
+  confirmBulkDelete(): void {
+    const ids = this.pendingBulkDeleteIds();
+    this.pendingBulkDeleteIds.set([]);
+    if (ids.length === 0) return;
+
+    const eventId = this.eventId();
+    this.bulkBusy.set(true);
+    this.api
+      .bulkDeleteEventMedia(eventId, ids)
+      .pipe(
+        catchError((err) => {
+          if (err?.status === 404 || err?.status === 405) {
+            return from(ids).pipe(
+              concatMap((mediaId) => this.api.deleteEventMedia(eventId, mediaId)),
+              toArray(),
+              map(() => ({ deletedCount: ids.length }))
+            );
+          }
+          return throwError(() => err);
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: () => {
+          this.bulkBusy.set(false);
+          this.removeMediaItemsFromState(ids);
+          this.clearSelection();
+          this.toast.success(
+            ids.length === 1 ? 'Media removed from event.' : `Removed ${ids.length} items from event.`
+          );
+        },
+        error: (err) => {
+          this.bulkBusy.set(false);
+          this.toast.error(extractErrorMessage(err, 'Failed to remove selected media from event.'));
+        },
+      });
+  }
+
+  private removeMediaItemsFromState(mediaIds: readonly string[]): void {
+    const removedSet = new Set(mediaIds);
+    this.eventService.eventMedia.update((list) => list.filter((m) => !removedSet.has(m.mediaId)));
+    if (this.eventService.serverApprovedCount() !== null) {
+      this.eventService.serverApprovedCount.update((c) => Math.max(0, (c ?? mediaIds.length) - mediaIds.length));
+    }
+    const activePreview = this.previewMedia();
+    if (activePreview && removedSet.has(activePreview.id)) {
+      this.closePreview();
+    }
   }
 }

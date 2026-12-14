@@ -32,17 +32,21 @@
         <input type="checkbox" aria-label="Enable storage limit" [(ngModel)]="formModel.storageLimitEnabled" class="w-4 h-4 rounded text-zinc-900 cursor-pointer" />
       </div>
       @if (formModel.storageLimitEnabled) {
-        <div class="flex items-center gap-3 pt-2">
-          <select aria-label="Storage limit tier" [(ngModel)]="formModel.storageLimitBytes" class="px-3 py-1.5 border border-zinc-200 rounded-lg text-xs font-medium bg-white">
-            <option [value]="53687091200">50 GB</option>
-            <option [value]="107374182400">100 GB</option>
-            <option [value]="268435456000">250 GB</option>
-            <option [value]="536870912000">500 GB</option>
-          </select>
-          <select aria-label="Action when storage limit reached" [(ngModel)]="formModel.actionOnLimit" class="px-3 py-1.5 border border-zinc-200 rounded-lg text-xs font-medium bg-white">
-            <option value="SEND_ALERT">Send Alert (Recommended)</option>
-            <option value="BLOCK_UPLOADS">Block New Uploads</option>
-          </select>
+        <div class="space-y-2 pt-2">
+          <div class="flex flex-wrap items-center gap-3">
+            <select aria-label="Storage limit tier" [(ngModel)]="formModel.storageLimitBytes" class="px-3 py-1.5 border border-zinc-200 rounded-lg text-xs font-medium bg-white">
+              <option [ngValue]="10737418240">10 GB</option>
+              <option [ngValue]="26843545600">25 GB</option>
+              <option [ngValue]="53687091200">50 GB</option>
+              <option [ngValue]="80530636800">75 GB</option>
+              <option [ngValue]="107374182400">100 GB (Platform Cap)</option>
+            </select>
+            <select aria-label="Action when storage limit reached" [(ngModel)]="formModel.actionOnLimit" class="px-3 py-1.5 border border-zinc-200 rounded-lg text-xs font-medium bg-white">
+              <option value="SEND_ALERT">Send Alert (Recommended)</option>
+              <option value="BLOCK_UPLOADS">Block New Uploads</option>
+            </select>
+          </div>
+          <p class="text-[11px] text-zinc-500">Guardrails below your 100 GB platform quota enforce active upload limits.</p>
         </div>
       }
     </div>
@@ -82,11 +86,11 @@
           <div class="pt-2">
             <label for="auto-del-days" class="block font-bold text-zinc-900 mb-1">Delete items older than</label>
             <select id="auto-del-days" [(ngModel)]="formModel.autoDeleteOlderThanDays" class="px-3 py-1.5 border border-zinc-200 rounded-lg text-xs font-medium bg-white">
-              <option [value]="30">30 days</option>
-              <option [value]="60">60 days</option>
-              <option [value]="90">90 days</option>
-              <option [value]="180">180 days</option>
-              <option [value]="365">1 year</option>
+              <option [ngValue]="30">30 days</option>
+              <option [ngValue]="60">60 days</option>
+              <option [ngValue]="90">90 days</option>
+              <option [ngValue]="180">180 days</option>
+              <option [ngValue]="365">1 year</option>
             </select>
           </div>
         </div>

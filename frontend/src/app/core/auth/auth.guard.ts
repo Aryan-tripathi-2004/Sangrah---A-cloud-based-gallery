@@ -26,7 +26,7 @@ export const publicGuard: CanActivateFn = (route, state) => {
   if (returnUrl) {
     router.navigateByUrl(returnUrl);
   } else {
-    router.navigate(['/dashboard']);
+    router.navigate(['/events']);
   }
   return false;
 };

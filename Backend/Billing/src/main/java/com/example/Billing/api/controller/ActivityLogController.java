@@ -31,8 +31,10 @@ public class ActivityLogController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant endDate,
             @PageableDefault(size = 20) Pageable pageable,
             @RequestParam(required = false) String search,
-            @RequestParam(required = false) String eventId) {
+            @RequestParam(required = false) String eventId,
+            @RequestParam(required = false) String action,
+            @RequestParam(required = false) String actorUserId) {
         return ResponseEntity.ok(activityLogService.getActivityLogs(
-                userId, filterPill, startDate, endDate, pageable, search, eventId));
+                userId, filterPill, startDate, endDate, pageable, search, eventId, action, actorUserId));
     }
 }

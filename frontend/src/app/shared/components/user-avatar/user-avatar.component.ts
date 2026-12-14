@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, signal } f
 import { CommonModule } from '@angular/common';
 import { GalleryApiService } from '../../../core/api/services/gallery-api.service';
 
-export type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+export type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl';
 export type AvatarTone = 'dark' | 'light' | 'slate' | 'indigo';
 
 const SIZE_CLASS_MAP: Record<AvatarSize, string> = {
@@ -11,6 +11,7 @@ const SIZE_CLASS_MAP: Record<AvatarSize, string> = {
   md: 'w-8 h-8 text-xs',
   lg: 'w-10 h-10 text-sm',
   xl: 'w-14 h-14 text-lg',
+  '2xl': 'w-28 h-28 text-3xl',
 };
 
 const PIXEL_SIZE_MAP: Record<AvatarSize, number> = {
@@ -19,6 +20,7 @@ const PIXEL_SIZE_MAP: Record<AvatarSize, number> = {
   md: 32,
   lg: 40,
   xl: 56,
+  '2xl': 112,
 };
 
 const TONE_CLASS_MAP: Record<AvatarTone, string> = {

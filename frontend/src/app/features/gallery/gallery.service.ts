@@ -1,104 +1,116 @@
 import { Injectable, inject, signal, computed } from '@angular/core';
-import { from, Observable, of, throwError, EMPTY } from 'rxjs';
-import { tap, catchError, concatMap, toArray, finalize, switchMap, map } from 'rxjs/operators';
-import { GalleryApiService } from '../../core/api/services/gallery-api.service';
-import { MediaItem, StorageUsage, TimelineResponse, TimelineGroup, GalleryMediaListResponse, PaginatedResponse } from '../../core/api/models/api.models';
-
-export interface UploadProgress {
-  fileName: string;
-  progress: number;
-  status: 'pending' | 'uploading' | 'success' | 'error';
-  message?: string;
-}
+import { Observable, of, throwError, EMPTY } from 'rxjs';
+import { tap, catchError, switchMap, map } from 'rxjs/operators';
+import { GalleryApiService, GalleryListFilterOptions } from '../../core/api/services/gallery-api.service';
+import {
+  GalleryCountsResponse,
+  MediaItem,
+  PaginatedResponse,
+  StorageUsage,
+  TimelineGroup,
+  TimelineResponse,
+} from '../../core/api/models/api.models';
 
 @Injectable({ providedIn: 'root' })
 export class GalleryService {
-  private api = inject(GalleryApiService);
+  private readonly api = inject(GalleryApiService);
 
-  // Modern Angular Signals state
   public readonly mediaList = signal<MediaItem[]>([]);
+  public readonly mediaTotal = signal<number>(0);
+  public readonly hasMoreMedia = signal<boolean>(false);
+  public readonly counts = signal<GalleryCountsResponse>({
+    photos: 0,
+    videos: 0,
+    favorites: 0,
+    trash: 0,
+    totalActive: 0,
+  });
   public readonly storageUsage = signal<StorageUsage | null>(null);
+  public readonly quotaLimitBytes = signal<number>(100 * 1024 * 1024 * 1024); // 100 GB default
   public readonly timeline = signal<TimelineResponse | null>(null);
   public readonly timelineGroups = signal<TimelineGroup[]>([]);
   public readonly currentTimelinePage = signal<number>(0);
   public readonly hasMoreTimeline = signal<boolean>(true);
   public readonly isLoadingMoreTimeline = signal<boolean>(false);
-  public readonly uploadProgress = signal<UploadProgress[]>([]);
   public readonly loading = signal<boolean>(false);
   public readonly currentTimelineView = signal<'daily' | 'monthly' | 'yearly'>('monthly');
 
-  // Derived computed state
+  private lastTimelineFilter: { type?: string; favoritesOnly?: boolean } = {};
   public readonly hasMedia = computed(() => this.mediaList().length > 0);
-  public readonly hasUploadsInProgress = computed(() => this.uploadProgress().length > 0);
 
+  loadCounts(): Observable<GalleryCountsResponse> {
+    return this.api.getGalleryCounts().pipe(
+      tap((c) => this.counts.set(c)),
+      catchError(() => of(this.counts()))
+    );
+  }
 
-  /**
-   * Load all media for the user (paginated)
-   */
-  loadMediaList(page = 0, size = 50): Observable<GalleryMediaListResponse> {
+  loadMediaList(
+    page = 0,
+    size = 50,
+    options: GalleryListFilterOptions = {}
+  ): Observable<GalleryMediaListResponseWrapper> {
     this.loading.set(true);
-    return this.api.listGalleryMedia(page, size).pipe(
-      tap(response => {
+    return this.api.listGalleryMedia(page, size, options).pipe(
+      tap((response) => {
+        const items = response.items || [];
         if (page === 0) {
-          this.mediaList.set(response.items || []);
+          this.mediaList.set(items);
         } else {
-          this.mediaList.update(prev => [...prev, ...(response.items || [])]);
+          this.mediaList.update((prev) => [...prev, ...items]);
         }
+        this.mediaTotal.set(response.totalElements ?? items.length);
+        this.hasMoreMedia.set(Boolean(response.hasNext));
         this.loading.set(false);
       }),
-      catchError(error => {
-        console.error('Failed to load media list:', error);
+      catchError((error) => {
         this.loading.set(false);
         return throwError(() => error);
       })
     );
   }
 
-  /**
-   * Load storage usage stats
-   */
   loadStorageUsage(): Observable<StorageUsage> {
+    this.api.getGalleryQuota().pipe(
+      catchError(() => of(null))
+    ).subscribe((q) => {
+      if (q?.limitBytes && q.limitBytes > 0) {
+        this.quotaLimitBytes.set(q.limitBytes);
+      }
+    });
+
     return this.api.getStorageUsageGallery().pipe(
-      tap(usage => {
+      tap((usage) => {
         this.storageUsage.set(usage);
+        if (usage.limitBytes && usage.limitBytes > 0) {
+          this.quotaLimitBytes.set(usage.limitBytes);
+        }
       }),
-      catchError(error => {
-        console.error('Failed to load storage usage:', error);
-        return throwError(() => error);
-      })
+      catchError((error) => throwError(() => error))
     );
   }
 
-  /**
-   * Load timeline with specified view and pagination
-   */
-  loadTimeline(view: 'daily' | 'monthly' | 'yearly' = 'monthly', page = 0, size = 10): Observable<TimelineResponse> {
+  loadTimeline(
+    view: 'daily' | 'monthly' | 'yearly' = 'monthly',
+    page = 0,
+    size = 10,
+    options: { type?: string; favoritesOnly?: boolean } = {}
+  ): Observable<TimelineResponse> {
     if (page === 0) {
       this.loading.set(true);
+      this.lastTimelineFilter = options;
     } else {
       this.isLoadingMoreTimeline.set(true);
     }
     this.currentTimelineView.set(view);
 
-    let request$: Observable<TimelineResponse>;
-
-    switch (view) {
-      case 'daily':
-        request$ = this.api.getGalleryTimeline('DAILY', page, size);
-        break;
-      case 'yearly':
-        request$ = this.api.getGalleryTimeline('YEARLY', page, size);
-        break;
-      default:
-        request$ = this.api.getGalleryTimeline('MONTHLY', page, size);
-    }
-
-    return request$.pipe(
-      tap(response => {
+    const groupBy = view === 'daily' ? 'DAILY' : view === 'yearly' ? 'YEARLY' : 'MONTHLY';
+    return this.api.getGalleryTimeline(groupBy, page, size, options).pipe(
+      tap((response) => {
         if (page === 0) {
           this.timelineGroups.set(response.groups || []);
         } else {
-          this.timelineGroups.update(prev => [...prev, ...(response.groups || [])]);
+          this.timelineGroups.update((prev) => [...prev, ...(response.groups || [])]);
         }
         this.currentTimelinePage.set(page);
         this.hasMoreTimeline.set(response.hasMore ?? false);
@@ -106,8 +118,7 @@ export class GalleryService {
         this.loading.set(false);
         this.isLoadingMoreTimeline.set(false);
       }),
-      catchError(error => {
-        console.error(`Failed to load ${view} timeline:`, error);
+      catchError((error) => {
         this.loading.set(false);
         this.isLoadingMoreTimeline.set(false);
         return throwError(() => error);
@@ -115,176 +126,59 @@ export class GalleryService {
     );
   }
 
-  /**
-   * Load next page of timeline groups (infinite scroll)
-   */
   loadMoreTimeline(): Observable<TimelineResponse> {
     if (!this.hasMoreTimeline() || this.isLoadingMoreTimeline() || this.loading()) {
       return EMPTY;
     }
-    return this.loadTimeline(this.currentTimelineView(), this.currentTimelinePage() + 1);
+    return this.loadTimeline(
+      this.currentTimelineView(),
+      this.currentTimelinePage() + 1,
+      10,
+      this.lastTimelineFilter
+    );
   }
 
-  /**
-   * Load more items for a specific timeline group (e.g. Month or Year with many photos)
-   */
   loadMoreGroupItems(
     groupBy: 'DAILY' | 'MONTHLY' | 'YEARLY',
     groupDate: string,
     page: number,
-    size = 20
+    size = 20,
+    options: { type?: string; favoritesOnly?: boolean } = {}
   ): Observable<PaginatedResponse<MediaItem>> {
-    return this.api.getTimelineGroupItems(groupBy, groupDate, page, size);
+    return this.api.getTimelineGroupItems(groupBy, groupDate, page, size, options);
   }
 
-  /**
-   * Upload a single file with progress tracking
-   */
-  uploadFile(file: File): Observable<MediaItem> {
-    const progress: UploadProgress = {
-      fileName: file.name,
-      progress: 0,
-      status: 'pending',
-    };
-
-    // Add to progress list
-    this.uploadProgress.update(current => [...current, progress]);
-
-    return this.api.uploadGalleryMedia(file).pipe(
-      switchMap((item) => {
-        // Update progress to success
-        this.uploadProgress.update(current =>
-          current.map(p =>
-            p.fileName === file.name
-              ? { ...p, progress: 100, status: 'success' as const, message: 'Upload complete' }
-              : p
-          )
-        );
-
-        // Reload media list within the reactive stream
-        return this.loadMediaList().pipe(
-          map(() => item),
-          catchError(() => of(item))
-        );
-      }),
-      catchError(error => {
-        // Update progress to error
-        this.uploadProgress.update(current =>
-          current.map(p =>
-            p.fileName === file.name
-              ? {
-                  ...p,
-                  progress: 0,
-                  status: 'error' as const,
-                  message: error?.message || error?.error?.error || 'Upload failed',
-                }
-              : p
-          )
-        );
-
-        return throwError(() => error);
-      })
-    );
-  }
-
-  /**
-   * Upload multiple files sequentially using native RxJS
-   */
-  uploadFiles(files: File[]): Observable<MediaItem[]> {
-    if (!files || files.length === 0) return of([]);
-    this.loading.set(true);
-
-    return from(files).pipe(
-      concatMap(file => this.uploadFile(file).pipe(
-        // Continue with the next file even if one fails
-        catchError((err) => {
-          console.error(`Failed to upload ${file.name}:`, err);
-          return EMPTY;
-        })
-      )),
-      toArray(), // Wait for all sequential uploads to finish, then emit as array
-      finalize(() => this.loading.set(false))
-    );
-  }
-
-  /**
-   * Get a single media item
-   */
-  getMedia(mediaId: string): Observable<MediaItem> {
-    return this.api.getGalleryMedia(mediaId);
-  }
-
-  /**
-   * Delete a media item (soft delete)
-   */
   deleteMedia(mediaId: string): Observable<{ message: string; mediaId: string }> {
     return this.api.deleteGalleryMedia(mediaId).pipe(
       tap(() => {
-        // Remove from local state
-        this.mediaList.update(current => current.filter(m => m.id !== mediaId));
-        this.timelineGroups.update(groups =>
+        this.mediaList.update((list) => list.filter((m) => m.id !== mediaId));
+        this.timelineGroups.update((groups) =>
           groups
-            .map(group => {
-              const hasItem = group.items.some(m => m.id === mediaId);
-              if (!hasItem) return group;
-              const updatedItems = group.items.filter(m => m.id !== mediaId);
-              const updatedCount = Math.max(0, (group.count ?? group.items.length) - 1);
-              const updatedTotal = group.totalElements !== undefined ? Math.max(0, group.totalElements - 1) : updatedCount;
-              return {
-                ...group,
-                items: updatedItems,
-                count: updatedCount,
-                totalElements: updatedTotal
-              };
-            })
-            .filter(group => group.items.length > 0)
+            .map((g) => ({
+              ...g,
+              items: (g.items || []).filter((m) => m.id !== mediaId),
+            }))
+            .filter((g) => g.items.length > 0)
         );
       }),
-      catchError(error => {
-        console.error('Failed to delete media:', error);
-        return throwError(() => error);
-      })
+      switchMap((res) =>
+        this.loadCounts().pipe(
+          map(() => res),
+          catchError(() => of(res))
+        )
+      )
     );
   }
 
-  /**
-   * Get current state values
-   */
-  getMediaListValue(): MediaItem[] {
-    return this.mediaList();
-  }
-
-  getStorageUsageValue(): StorageUsage | null {
-    return this.storageUsage();
-  }
-
-  getTimelineValue(): TimelineResponse | null {
-    return this.timeline();
-  }
-
-  getUploadProgressValue(): UploadProgress[] {
-    return this.uploadProgress();
-  }
-
-  /**
-   * Remove a specific upload progress entry by filename
-   */
-  removeProgress(fileName: string): void {
-    this.uploadProgress.update(current => current.filter(p => p.fileName !== fileName));
-  }
-
-  /**
-   * Clear all data
-   */
-  clear(): void {
-    this.mediaList.set([]);
-    this.storageUsage.set(null);
-    this.timeline.set(null);
-    this.timelineGroups.set([]);
-    this.currentTimelinePage.set(0);
-    this.hasMoreTimeline.set(true);
-    this.isLoadingMoreTimeline.set(false);
-    this.uploadProgress.set([]);
-    this.loading.set(false);
+  updateItemInMemory(updated: MediaItem): void {
+    this.mediaList.update((list) => list.map((m) => (m.id === updated.id ? updated : m)));
+    this.timelineGroups.update((groups) =>
+      groups.map((g) => ({
+        ...g,
+        items: (g.items || []).map((m) => (m.id === updated.id ? updated : m)),
+      }))
+    );
   }
 }
+
+type GalleryMediaListResponseWrapper = Awaited<ReturnType<GalleryApiService['listGalleryMedia']> extends Observable<infer R> ? R : never>;

@@ -4,9 +4,11 @@ import com.example.Notification.api.annotation.CurrentUserId;
 import com.example.Notification.api.dto.request.NotificationStatusUpdateRequest;
 import com.example.Notification.api.dto.response.BulkActionResponse;
 import com.example.Notification.api.dto.response.HealthResponse;
+import com.example.Notification.api.dto.response.NotificationCountsResponse;
 import com.example.Notification.api.dto.response.NotificationListResponse;
 import com.example.Notification.api.dto.response.UnreadCountResponse;
 import com.example.Notification.application.service.interfaces.INotificationService;
+import com.example.Notification.shared.enums.NotificationCategory;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -26,11 +28,25 @@ public class NotificationController {
     @Operation(summary = "Get user's notifications")
     public ResponseEntity<NotificationListResponse> list(
             @CurrentUserId String userId,
+            @RequestParam(required = false) String category,
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer size,
             @RequestParam(required = false) Integer skip,
             @RequestParam(required = false) Integer limit) {
-        return ResponseEntity.ok(notificationService.getUserNotifications(userId, page, size, skip, limit));
+        NotificationCategory parsedCategory = null;
+        if (category != null && !category.isBlank()) {
+            parsedCategory = NotificationCategory.fromString(category);
+            if (parsedCategory == null) {
+                throw new IllegalArgumentException("Unsupported notification category: " + category);
+            }
+        }
+        return ResponseEntity.ok(notificationService.getUserNotifications(userId, parsedCategory, page, size, skip, limit));
+    }
+
+    @GetMapping("/counts")
+    @Operation(summary = "Get notification total and unread counts grouped by category")
+    public ResponseEntity<NotificationCountsResponse> getCounts(@CurrentUserId String userId) {
+        return ResponseEntity.ok(notificationService.getNotificationCounts(userId));
     }
 
     @GetMapping("/unread-count")

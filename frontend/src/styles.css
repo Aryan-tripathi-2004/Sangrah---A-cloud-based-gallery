@@ -1,35 +1,72 @@
-/* Inter font — Stripe/Linear/Vercel-style visual sharpness */
+/* Inter font — Minimal Black & White Design System */
 @import url('https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap');
 
-/* Global Styles */
 @import "tailwindcss";
 
-/* Apply Inter as the default sans font everywhere */
 @theme {
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --color-sangrah-primary: #0f172a;
+  --color-sangrah-secondary: #334155;
+  --color-sangrah-muted: #64748b;
+  --color-sangrah-border: #e2e8f0;
+  --color-sangrah-bg: #f8fafc;
+  --color-sangrah-surface: #ffffff;
+  --color-sangrah-success: #16a34a;
+  --color-sangrah-error: #ef4444;
+  --color-sangrah-warning: #f59e0b;
+  --color-sangrah-info: #3b82f6;
+}
+
+:root {
+  color-scheme: light;
+  --sg-primary: #0f172a;
+  --sg-secondary: #334155;
+  --sg-muted: #64748b;
+  --sg-border: #e2e8f0;
+  --sg-bg: #f8fafc;
+  --sg-surface: #ffffff;
+  --sg-success: #16a34a;
+  --sg-error: #ef4444;
+  --sg-warning: #f59e0b;
+  --sg-info: #3b82f6;
 }
 
 html, body {
   font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  background-color: var(--sg-bg);
+  color: var(--sg-primary);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Custom modern scrollbar for media container */
-.custom-scrollbar::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+/* Light minimal scrollbar (standard properties + @supports WebKit fallback) */
+.custom-scrollbar {
+  --scrollbar-thumb: #64748b;
+  --scrollbar-track: #f1f5f9;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-gutter: stable;
 }
-.custom-scrollbar::-webkit-scrollbar-track {
-  background: rgba(15, 23, 42, 0.4);
-  border-radius: 9999px;
-}
-.custom-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(51, 65, 85, 0.6);
-  border-radius: 9999px;
-}
-.custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.8);
+
+@supports not (scrollbar-color: auto) {
+  .custom-scrollbar {
+    scrollbar-width: auto;
+  }
+  .custom-scrollbar::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .custom-scrollbar::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+    border-radius: 9999px;
+  }
+  .custom-scrollbar::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+  .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: #64748b;
+  }
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -46,8 +83,21 @@ dialog:modal {
 }
 
 dialog::backdrop {
+  background-color: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(2px);
   overflow: hidden;
   overscroll-behavior: contain;
+}
+
+/* Top-layer popover visibility + polyfill safety */
+[popover]:is(:popover-open, .\:popover-open) {
+  display: block;
+}
+
+@supports not selector(:popover-open) {
+  [popover]:not(.\:popover-open) {
+    display: none;
+  }
 }
 
 /* Native top-layer popover positioning for Workspace DateRangePicker */
@@ -59,29 +109,23 @@ dialog::backdrop {
   overflow: visible;
 }
 
-@supports (position-area: block-end) {
-  .date-range-popover[popover] {
-    position: fixed;
-    inset: auto;
-    margin: 0;
-    margin-block-start: 0.5rem;
-    position-area: block-end span-inline-start;
-    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
-    max-inline-size: calc(100vw - 2rem);
-    max-block-size: 85dvb;
-    overflow: auto;
-  }
+.inclusively-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
-@supports not (position-area: block-end) {
-  .date-range-popover[popover] {
-    position: fixed;
-    inset: auto;
-    inset-block-start: 4.5rem;
-    inset-inline-end: 1.5rem;
-    margin: 0;
-    max-inline-size: calc(100vw - 2rem);
-    max-block-size: 85dvh;
-    overflow: auto;
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

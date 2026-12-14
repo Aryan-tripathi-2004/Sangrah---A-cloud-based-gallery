@@ -39,7 +39,14 @@ public interface IInvoiceLifecycleService {
      * @param pageable pagination parameters
      * @return page of invoice DTOs
      */
-    Page<InvoiceDTO> getInvoiceHistory(String userId, Pageable pageable);
+    default Page<InvoiceDTO> getInvoiceHistory(String userId, Pageable pageable) {
+        return getInvoiceHistory(userId, null, null, pageable);
+    }
+
+    /**
+     * Retrieves paginated invoice history for a user strictly scoped to an optional billing period window.
+     */
+    Page<InvoiceDTO> getInvoiceHistory(String userId, Instant startDate, Instant endDate, Pageable pageable);
 
     /**
      * Retrieves paginated payment history for a user.
@@ -48,7 +55,14 @@ public interface IInvoiceLifecycleService {
      * @param pageable pagination parameters
      * @return page of payment DTOs
      */
-    Page<PaymentDTO> getPaymentHistory(String userId, Pageable pageable);
+    default Page<PaymentDTO> getPaymentHistory(String userId, Pageable pageable) {
+        return getPaymentHistory(userId, null, null, pageable);
+    }
+
+    /**
+     * Retrieves paginated payment history for a user strictly scoped to an optional transaction date window.
+     */
+    Page<PaymentDTO> getPaymentHistory(String userId, Instant startDate, Instant endDate, Pageable pageable);
 
     /**
      * Creates and persists a new invoice for a user and billing period.

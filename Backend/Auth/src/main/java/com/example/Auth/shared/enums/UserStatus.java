@@ -6,5 +6,7 @@ package com.example.Auth.shared.enums;
 public enum UserStatus {
     ACTIVE,
     INACTIVE,
-    SUSPENDED
+    SUSPENDED,
+    PENDING_DELETION,
+    DELETED
 }

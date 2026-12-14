@@ -49,4 +49,11 @@ public class AuthController {
         log.info("✅ Logout successful, token revoked");
         return ResponseEntity.ok(response);
     }
+
+    @PostMapping("/recover-account")
+    @Operation(summary = "Recover a pending-deletion account using a RECOVERY token before 11:55 PM IST")
+    public ResponseEntity<AuthTokenResponse> recoverAccount(
+            @RequestHeader(value = "${security.header.user-id:X-User-Id}", required = false) String userId) {
+        return ResponseEntity.ok(authService.recoverAccount(userId));
+    }
 }

@@ -4,6 +4,7 @@ import com.example.Billing.api.dto.response.StorageUsageLedgerDTO;
 import com.example.Billing.api.dto.response.analytics.UsageAnalyticsResponse;
 import com.example.Billing.api.dto.response.dashboard.BillingDashboardResponse;
 import com.example.Billing.infrastructure.client.UserIntegrationService;
+import com.example.Billing.infrastructure.client.dto.EventInternalDetailDTO;
 
 import java.time.Instant;
 import java.util.List;
@@ -21,6 +22,8 @@ public interface IEventCostAggregator {
             String title,
             String visibility,
             String coverImageId,
+            Instant createdAt,
+            Instant deletedAt,
             Set<String> mediaIds
     ) {}
 
@@ -32,7 +35,7 @@ public interface IEventCostAggregator {
 
     EventCatalog buildEventCatalog(String userId, List<StorageUsageLedgerDTO> entries);
 
-    List<Map<String, Object>> fetchUserEvents(String userId);
+    List<EventInternalDetailDTO> fetchUserEvents(String userId);
 
     List<BillingDashboardResponse.EventBillingItemDTO> aggregateEventBreakdown(
             String userId,
@@ -45,7 +48,7 @@ public interface IEventCostAggregator {
     List<BillingDashboardResponse.EventBillingItemDTO> aggregateEventBreakdown(
             String userId,
             List<StorageUsageLedgerDTO> entries,
-            List<Map<String, Object>> preFetchedEvents,
+            List<EventInternalDetailDTO> preFetchedEvents,
             Instant periodStart,
             Instant effectivePeriodEnd,
             Map<String, UserIntegrationService.UserProfileDTO> requestProfiles

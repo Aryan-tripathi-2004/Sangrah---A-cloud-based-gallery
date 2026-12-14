@@ -50,6 +50,8 @@ public interface MediaRepository extends MongoRepository<MediaDocument, String> 
     // Find all media (including deleted) for recovery purposes
     List<MediaDocument> findByUserId(String userId);
 
+    void deleteAllByUserId(String userId);
+
     // Find media by storage key
     Optional<MediaDocument> findByStorageKey(String storageKey);
 

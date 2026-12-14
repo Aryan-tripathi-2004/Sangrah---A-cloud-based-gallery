@@ -1,14 +1,15 @@
 package com.example.Billing.infrastructure.client;
 
 import com.example.Billing.infrastructure.client.dto.EventActivityLogDTO;
+import com.example.Billing.infrastructure.client.dto.EventInternalDetailDTO;
 import com.example.Billing.infrastructure.client.dto.EventMediaRestoreRequest;
+import com.example.Billing.infrastructure.client.dto.MediaEventLookupRequest;
 import com.example.Billing.infrastructure.client.dto.SpringPageDTO;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.Map;
 
 @FeignClient(
@@ -18,10 +19,17 @@ import java.util.Map;
 public interface EventServiceClient {
 
     @GetMapping("/internal/api/v1/events/{eventId}")
-    Map<String, Object> getEventDetails(@PathVariable("eventId") String eventId);
+    EventInternalDetailDTO getEventDetails(@PathVariable("eventId") String eventId);
 
     @GetMapping("/internal/api/v1/events/user/{userId}")
-    List<Map<String, Object>> getUserEvents(@PathVariable("userId") String userId);
+    SpringPageDTO<EventInternalDetailDTO> getUserEvents(
+        @PathVariable("userId") String userId,
+        @RequestParam(value = "page", defaultValue = "0") int page,
+        @RequestParam(value = "size", defaultValue = "100") int size
+    );
+
+    @PostMapping("/internal/api/v1/events/media-event-map")
+    Map<String, String> resolveEventIdsByMediaIds(@RequestBody MediaEventLookupRequest request);
 
     @GetMapping("/internal/api/v1/events/activity")
     SpringPageDTO<EventActivityLogDTO> getEventActivity(

@@ -8,9 +8,16 @@ public record AuthUserLookupResponse(
         String userId,
         String email,
         String displayName,
+        String username,
         String avatarUrl,
         AuthUserDataResponse data
 ) {
+    public String resolvedUsername() {
+        if (username != null && !username.isBlank()) {
+            return username;
+        }
+        return data != null ? data.username() : null;
+    }
     public String resolvedAvatarUrl() {
         if (avatarUrl != null && !avatarUrl.isBlank()) {
             return avatarUrl;

@@ -5,6 +5,7 @@ import com.example.Notification.api.dto.request.NotificationStatusUpdateRequest;
 import com.example.Notification.api.dto.response.BulkActionResponse;
 import com.example.Notification.api.dto.response.HealthResponse;
 import com.example.Notification.api.dto.response.NotificationActionResponse;
+import com.example.Notification.api.dto.response.NotificationCountsResponse;
 import com.example.Notification.api.dto.response.NotificationListResponse;
 import com.example.Notification.api.dto.response.NotificationPreferenceResponse;
 import com.example.Notification.api.dto.response.NotificationResponse;
@@ -14,6 +15,7 @@ import com.example.Notification.infrastructure.persistence.document.Notification
 import com.example.Notification.infrastructure.persistence.document.NotificationPreferenceDocument;
 import com.example.Notification.infrastructure.persistence.repository.NotificationPreferenceRepository;
 import com.example.Notification.infrastructure.persistence.repository.NotificationRepository;
+import com.example.Notification.shared.enums.NotificationCategory;
 import com.example.Notification.shared.exception.PermissionDeniedException;
 import com.example.Notification.shared.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
@@ -26,7 +28,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
@@ -64,7 +69,20 @@ public class NotificationServiceImpl implements INotificationService {
     public NotificationActionResponse createNotification(InternalNotificationRequest request) {
         log.info("[Notification Service] Creating notification - Type: {}, Recipient: {}", request.type(), request.recipientUserId());
 
+        NotificationPreferenceResponse preferences = getPreferences(request.recipientUserId());
+        if (!preferences.inAppEnabled()) {
+            log.info("[Notification Service] Skipping in-app notification for user {} per preference", request.recipientUserId());
+            return new NotificationActionResponse(
+                    null,
+                    false,
+                    "In-app notifications disabled by user preference"
+            );
+        }
+
         NotificationDocument notification = notificationMapper.toDocument(request);
+        if (notification.getCategory() == null) {
+            notification.setCategory(NotificationCategory.resolve(request.type(), notification.getPayload()));
+        }
         NotificationDocument saved = notificationRepository.save(notification);
         log.info("[Notification Service] Notification created successfully - ID: {}, Type: {}", saved.getId(), request.type());
 
@@ -80,11 +98,22 @@ public class NotificationServiceImpl implements INotificationService {
         int validLimit = Math.min(maxLimit, Math.max(minLimit, limit));
         int validSkip = Math.max(minSkip, skip);
         int page = validSkip / validLimit;
-        return getUserNotificationsPaged(userId, page, validLimit);
+        return getUserNotificationsPaged(userId, null, page, validLimit);
     }
 
     @Override
     public NotificationListResponse getUserNotifications(String userId, Integer page, Integer size, Integer skip, Integer limit) {
+        return getUserNotifications(userId, null, page, size, skip, limit);
+    }
+
+    @Override
+    public NotificationListResponse getUserNotifications(
+            String userId,
+            NotificationCategory category,
+            Integer page,
+            Integer size,
+            Integer skip,
+            Integer limit) {
         int calculatedPage = 0;
         int calculatedSize = defaultLimit;
 
@@ -97,23 +126,33 @@ public class NotificationServiceImpl implements INotificationService {
             calculatedPage = sk / lim;
             calculatedSize = lim;
         }
-        return getUserNotificationsPaged(userId, calculatedPage, calculatedSize);
+        return getUserNotificationsPaged(userId, category, calculatedPage, calculatedSize);
     }
 
     @Override
     public NotificationListResponse getUserNotificationsPaged(String userId, int page, int size) {
+        return getUserNotificationsPaged(userId, null, page, size);
+    }
+
+    @Override
+    public NotificationListResponse getUserNotificationsPaged(String userId, NotificationCategory category, int page, int size) {
         int validPage = Math.max(0, page);
         int validSize = Math.min(maxLimit, Math.max(minLimit, size));
-        log.info("[Notification Service] Fetching paged notifications for user: {} - Page: {}, Size: {}", userId, validPage, validSize);
+        log.info("[Notification Service] Fetching paged notifications for user: {} | category: {} | Page: {}, Size: {}",
+                userId, category, validPage, validSize);
 
         Pageable pageable = PageRequest.of(validPage, validSize);
-        Page<NotificationDocument> paginated = notificationRepository.findByRecipientUserIdOrderByCreatedAtDesc(userId, pageable);
+        Page<NotificationDocument> paginated = category == null
+                ? notificationRepository.findByRecipientUserIdOrderByCreatedAtDesc(userId, pageable)
+                : notificationRepository.findByRecipientUserIdAndCategoryOrderByCreatedAtDesc(userId, category, pageable);
 
         List<NotificationResponse> dtos = paginated.getContent().stream()
                 .map(notificationMapper::toResponse)
                 .collect(Collectors.toList());
 
-        long unreadCount = getUnreadCount(userId);
+        long unreadCount = category == null
+                ? getUnreadCount(userId)
+                : notificationRepository.countByRecipientUserIdAndCategoryAndReadFalse(userId, category);
         long totalCount = paginated.getTotalElements();
 
         log.info("[Notification Service] Retrieved {} notifications for user: {}", dtos.size(), userId);
@@ -129,6 +168,25 @@ public class NotificationServiceImpl implements INotificationService {
                 paginated.getTotalPages(),
                 paginated.hasNext()
         );
+    }
+
+    @Override
+    public NotificationCountsResponse getNotificationCounts(String userId) {
+        long totalCount = notificationRepository.countByRecipientUserId(userId);
+        long unreadCount = notificationRepository.countByRecipientUserIdAndReadFalse(userId);
+        Map<String, Long> categoryTotalCounts = new LinkedHashMap<>();
+        Map<String, Long> categoryUnreadCounts = new LinkedHashMap<>();
+        for (NotificationCategory category : NotificationCategory.values()) {
+            categoryTotalCounts.put(
+                    category.name(),
+                    notificationRepository.countByRecipientUserIdAndCategory(userId, category)
+            );
+            categoryUnreadCounts.put(
+                    category.name(),
+                    notificationRepository.countByRecipientUserIdAndCategoryAndReadFalse(userId, category)
+            );
+        }
+        return new NotificationCountsResponse(totalCount, unreadCount, categoryTotalCounts, categoryUnreadCounts);
     }
 
     @Override
@@ -158,6 +216,7 @@ public class NotificationServiceImpl implements INotificationService {
         }
 
         notification.setRead(true);
+        notification.setReadAt(Instant.now());
         NotificationDocument updated = notificationRepository.save(notification);
         log.info("[Notification Service] Notification marked as read - ID: {}", notificationId);
 
@@ -172,7 +231,7 @@ public class NotificationServiceImpl implements INotificationService {
     public BulkActionResponse markAllAsRead(String userId) {
         log.info("[Notification Service] Marking all notifications as read for user: {}", userId);
 
-        long count = notificationRepository.markAllAsReadByUserId(userId);
+        long count = notificationRepository.markAllAsReadByUserId(userId, Instant.now());
 
         log.info("[Notification Service] Marked {} notifications as read for user: {}", count, userId);
         return new BulkActionResponse(
@@ -196,11 +255,16 @@ public class NotificationServiceImpl implements INotificationService {
         }
 
         List<NotificationDocument> notifications = notificationRepository.findAllById(request.notificationIds());
+        Instant now = Instant.now();
 
-        List<NotificationDocument> validNotifications = notifications.stream()
-                .filter(n -> n.getRecipientUserId().equals(userId))
-                .peek(n -> n.setRead(request.read()))
-                .collect(Collectors.toList());
+        List<NotificationDocument> validNotifications = new ArrayList<>();
+        for (NotificationDocument notification : notifications) {
+            if (userId != null && userId.equals(notification.getRecipientUserId())) {
+                notification.setRead(request.read());
+                notification.setReadAt(request.read() ? now : null);
+                validNotifications.add(notification);
+            }
+        }
 
         if (!validNotifications.isEmpty()) {
             notificationRepository.saveAll(validNotifications);
@@ -227,6 +291,18 @@ public class NotificationServiceImpl implements INotificationService {
 
         notificationRepository.delete(notification);
         log.info("[Notification Service] Notification deleted successfully - ID: {}", notificationId);
+    }
+
+    @Override
+    @Transactional
+    public void purgeUserData(String userId) {
+        if (userId == null || userId.isBlank()) {
+            return;
+        }
+        long deletedNotifications = notificationRepository.deleteAllByRecipientUserId(userId);
+        long deletedPreferences = preferenceRepository.deleteAllByUserId(userId);
+        log.info("[Notification Service] Purged {} notifications and {} preferences for user {}",
+                deletedNotifications, deletedPreferences, userId);
     }
 
     @Override

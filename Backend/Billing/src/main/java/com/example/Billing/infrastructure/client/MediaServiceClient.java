@@ -14,7 +14,6 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Feign client for the Media microservice.
@@ -36,15 +35,27 @@ public interface MediaServiceClient {
         @RequestParam(value = "startDate", required = false) Instant startDate,
         @RequestParam(value = "endDate", required = false) Instant endDate,
         @RequestParam("page") int page,
-        @RequestParam("size") int size
+        @RequestParam("size") int size,
+        @RequestParam(value = "strictPeriod", defaultValue = "false") boolean strictPeriod
     );
+
+    default SpringPageDTO<StorageUsageLedgerDTO> getUserStorageLedger(
+            String userId, Instant startDate, Instant endDate, int page, int size) {
+        return getUserStorageLedger(userId, startDate, endDate, page, size, false);
+    }
 
     @GetMapping("/internal/api/v1/media/ledger/user/all")
     List<StorageUsageLedgerDTO> getAllUserStorageLedger(
         @RequestParam("userId") String userId,
         @RequestParam(value = "startDate", required = false) Instant startDate,
-        @RequestParam(value = "endDate", required = false) Instant endDate
+        @RequestParam(value = "endDate", required = false) Instant endDate,
+        @RequestParam(value = "strictPeriod", defaultValue = "false") boolean strictPeriod
     );
+
+    default List<StorageUsageLedgerDTO> getAllUserStorageLedger(
+            String userId, Instant startDate, Instant endDate) {
+        return getAllUserStorageLedger(userId, startDate, endDate, false);
+    }
 
     @GetMapping("/internal/api/v1/media/ledger/item/{mediaId}")
     StorageUsageLedgerDTO getLedgerItem(
@@ -64,15 +75,27 @@ public interface MediaServiceClient {
     List<CategorySummaryDTO> aggregateCategories(
         @RequestParam("userId") String userId,
         @RequestParam(value = "startDate", required = false) Instant startDate,
-        @RequestParam(value = "endDate", required = false) Instant endDate
+        @RequestParam(value = "endDate", required = false) Instant endDate,
+        @RequestParam(value = "strictPeriod", defaultValue = "false") boolean strictPeriod
     );
+
+    default List<CategorySummaryDTO> aggregateCategories(
+            String userId, Instant startDate, Instant endDate) {
+        return aggregateCategories(userId, startDate, endDate, false);
+    }
 
     @GetMapping("/internal/api/v1/media/telemetry/media-types")
     List<MediaTypeSummaryDTO> aggregateMediaTypes(
         @RequestParam("userId") String userId,
         @RequestParam(value = "startDate", required = false) Instant startDate,
-        @RequestParam(value = "endDate", required = false) Instant endDate
+        @RequestParam(value = "endDate", required = false) Instant endDate,
+        @RequestParam(value = "strictPeriod", defaultValue = "false") boolean strictPeriod
     );
+
+    default List<MediaTypeSummaryDTO> aggregateMediaTypes(
+            String userId, Instant startDate, Instant endDate) {
+        return aggregateMediaTypes(userId, startDate, endDate, false);
+    }
 
     @GetMapping("/internal/api/v1/media/telemetry/explorer")
     SpringPageDTO<StorageUsageLedgerDTO> queryExplorer(
@@ -104,19 +127,19 @@ public interface MediaServiceClient {
     );
 
     @PostMapping("/internal/api/v1/media/{mediaId}/restore")
-    ResponseEntity<Map<String, Object>> restoreMedia(
+    ResponseEntity<Void> restoreMedia(
         @PathVariable("mediaId") String mediaId,
         @RequestParam("userId") String userId
     );
 
     @DeleteMapping("/internal/api/v1/media/{mediaId}")
-    ResponseEntity<Map<String, Object>> softDeleteMedia(
+    ResponseEntity<Void> softDeleteMedia(
         @PathVariable("mediaId") String mediaId,
         @RequestParam("userId") String userId
     );
 
     @DeleteMapping("/internal/api/v1/media/{mediaId}/permanent")
-    ResponseEntity<Map<String, Object>> permanentlyDeleteMedia(
+    ResponseEntity<Void> permanentlyDeleteMedia(
         @PathVariable("mediaId") String mediaId,
         @RequestParam("userId") String userId
     );

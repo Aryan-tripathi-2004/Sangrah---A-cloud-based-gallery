@@ -10,6 +10,7 @@ import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.MappingConstants;
 
+import java.time.Instant;
 import java.util.Collections;
 
 @Mapper(
@@ -37,6 +38,9 @@ public interface StorageExplorerMapper {
     @Mapping(target = "deletedAt", source = "doc.endAt")
     @Mapping(target = "uploadedAt", expression = "java(doc.startAt() != null ? doc.startAt() : doc.createdAt())")
     @Mapping(target = "canRestore", source = "canRestore")
+    @Mapping(target = "canPermanentlyDelete", source = "canPermanentlyDelete")
+    @Mapping(target = "permanentlyDeleted", source = "permanentlyDeleted")
+    @Mapping(target = "permanentlyDeletedAt", source = "doc.permanentlyDeletedAt")
     @Mapping(target = "customTags", expression = "java(doc.customTags() != null ? doc.customTags() : Collections.emptyList())")
     @Mapping(target = "mimeType", source = "doc.mimeType")
     @Mapping(target = "entityRefId", source = "doc.entityRefId")
@@ -47,7 +51,9 @@ public interface StorageExplorerMapper {
             UserIntegrationService.UserProfileDTO deleterProfile,
             String mediaId,
             String originalLocation,
-            boolean canRestore
+            boolean canRestore,
+            boolean canPermanentlyDelete,
+            boolean permanentlyDeleted
     );
 
     StorageExplorerOverviewResponse.EventFolderNodeDTO toEventFolderNodeDTO(

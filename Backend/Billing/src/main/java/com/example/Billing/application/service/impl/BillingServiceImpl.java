@@ -62,13 +62,13 @@ public class BillingServiceImpl implements IBillingService {
     }
 
     @Override
-    public Page<InvoiceDTO> getInvoiceHistory(String userId, Pageable pageable) {
-        return invoiceLifecycleService.getInvoiceHistory(userId, pageable);
+    public Page<InvoiceDTO> getInvoiceHistory(String userId, Instant startDate, Instant endDate, Pageable pageable) {
+        return invoiceLifecycleService.getInvoiceHistory(userId, startDate, endDate, pageable);
     }
 
     @Override
-    public Page<PaymentDTO> getPaymentHistory(String userId, Pageable pageable) {
-        return invoiceLifecycleService.getPaymentHistory(userId, pageable);
+    public Page<PaymentDTO> getPaymentHistory(String userId, Instant startDate, Instant endDate, Pageable pageable) {
+        return invoiceLifecycleService.getPaymentHistory(userId, startDate, endDate, pageable);
     }
 
     @Override

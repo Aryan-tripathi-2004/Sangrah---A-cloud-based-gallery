@@ -64,7 +64,8 @@ public class MediaContentResolverImpl implements IMediaContentResolver {
 
         MediaType mediaType = resolveMediaType(mediaDoc);
         String safeFileName = domainClassifier.sanitizeFileName(mediaDoc.getOriginalFileName());
-        ContentDisposition contentDisposition = ContentDisposition.inline()
+        boolean isSvg = "image/svg+xml".equalsIgnoreCase(mediaDoc.getMimeType());
+        ContentDisposition contentDisposition = (isSvg ? ContentDisposition.attachment() : ContentDisposition.inline())
                 .filename(safeFileName, StandardCharsets.UTF_8)
                 .build();
 

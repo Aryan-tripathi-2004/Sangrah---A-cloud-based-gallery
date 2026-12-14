@@ -1,1 +1,6 @@
 <router-outlet></router-outlet>
+<app-ui-toast-container></app-ui-toast-container>
+<app-onboarding-modal
+  [open]="onboardingOpen()"
+  (completed)="onOnboardingCompleted()">
+</app-onboarding-modal>

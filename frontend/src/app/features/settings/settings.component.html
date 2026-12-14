@@ -1,158 +1,341 @@
 <app-layout>
-  <div class="max-w-2xl mx-auto space-y-8 py-6">
-    <!-- Header with Back link to Profile -->
-    <div class="flex items-center justify-between pb-4 border-b border-slate-800">
+  <div class="w-full space-y-6">
+    <!-- Header -->
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#e2e8f0] pb-4">
       <div>
-        <div class="flex items-center gap-3">
-          <a routerLink="/profile" class="text-slate-400 hover:text-white transition flex items-center gap-1.5 text-sm font-medium">
-            <span>←</span> Back to Profile
-          </a>
-        </div>
-        <h1 class="text-3xl font-bold mt-2 text-white">Account Settings</h1>
-        <p class="text-slate-400 text-sm mt-1">Manage your account credentials and system preferences</p>
+        <a routerLink="/profile" class="inline-flex items-center gap-1.5 text-xs font-semibold text-[#64748b] hover:text-[#0f172a]">
+          &larr; Back to Profile
+        </a>
+        <h1 class="mt-2 text-2xl font-bold tracking-tight text-[#0f172a]">Account Settings</h1>
+        <p class="text-sm text-[#64748b]">Manage your profile identity, password, notification alerts, and account lifecycle.</p>
       </div>
     </div>
 
     <!-- Account Details Card -->
-    <div class="bg-slate-850 border border-slate-800 rounded-2xl p-6 sm:p-8 shadow-xl">
-      <div class="flex items-center gap-4 mb-6 pb-6 border-b border-slate-800">
-        <app-user-avatar
-          [name]="user()?.displayName || user()?.email || 'User'"
-          [avatarUrl]="user()?.avatarUrl"
-          size="xl"
-          tone="indigo"
-          [decorative]="true" />
+    @if (loadError()) {
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50/70 px-5 py-4">
         <div>
-          <h2 class="text-xl font-bold text-white">{{ user()?.displayName || 'User' }}</h2>
-          <p class="text-slate-400 text-sm">{{ user()?.email }}</p>
-          <p class="text-xs text-slate-500 mt-1">Account ID: <span class="font-mono text-slate-400">{{ user()?.id }}</span></p>
-        </div>
-      </div>
-
-      <!-- Settings Form -->
-      <form [formGroup]="form" (ngSubmit)="onSubmit()" class="space-y-6">
-        <!-- Display Name -->
-        <div>
-          <label class="block text-sm font-semibold text-slate-200 mb-2">Display Name</label>
-          <input
-            type="text"
-            formControlName="displayName"
-            placeholder="Enter your full name"
-            class="w-full px-4 py-3 rounded-xl bg-slate-800/80 border border-slate-700 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none transition text-slate-100 placeholder-slate-500 text-sm"
-          />
-        </div>
-
-        <!-- Email (Disabled) -->
-        <div>
-          <label class="block text-sm font-semibold text-slate-200 mb-2">Email Address</label>
-          <input
-            type="email"
-            formControlName="email"
-            class="w-full px-4 py-3 rounded-xl bg-slate-800/40 border border-slate-800 text-slate-500 cursor-not-allowed text-sm"
-          />
-          <p class="text-xs text-slate-500 mt-1.5 flex items-center gap-1">
-            <span>🔒</span> Email address is permanently bound to your primary authentication identity.
-          </p>
-        </div>
-
-        <!-- Notifications/Alerts -->
-        @if (errorMessage()) {
-          <div class="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-sm flex items-center gap-2">
-            <span>⚠️</span> {{ errorMessage() }}
-          </div>
-        }
-        @if (successMessage()) {
-          <div class="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-sm flex items-center gap-2">
-            <span>✓</span> {{ successMessage() }}
-          </div>
-        }
-
-        <!-- Save Button -->
-        <button
-          type="submit"
-          [disabled]="form.invalid || isLoading()"
-          class="w-full px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed font-semibold text-white shadow-lg shadow-blue-600/20 transition text-sm flex items-center justify-center gap-2"
-        >
-          @if (isLoading()) {
-            <span class="inline-block w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
-            <span>Saving...</span>
-          } @else {
-            <span>Save Account Changes</span>
-          }
-        </button>
-      </form>
-    </div>
-
-    <!-- Danger Zone Card -->
-    <div class="bg-red-950/20 border border-red-900/40 rounded-2xl p-6 sm:p-8">
-      <div class="flex items-start justify-between gap-4">
-        <div>
-          <h3 class="text-lg font-bold text-red-400 flex items-center gap-2">
-            <span>⚠️</span> Danger Zone
-          </h3>
-          <p class="text-slate-400 text-sm mt-1">
-            Permanently delete your account, events, and associated cloud storage assets. This action is irreversible.
-          </p>
+          <p class="text-sm font-semibold text-rose-900">Unable to load account details</p>
+          <p class="text-xs text-rose-700">{{ loadError() }}</p>
         </div>
         <button
           type="button"
-          (click)="openDeleteConfirm()"
-          class="px-4 py-2.5 bg-red-600/20 hover:bg-red-600/30 border border-red-500/40 text-red-400 hover:text-red-300 rounded-xl text-sm font-semibold transition whitespace-nowrap"
+          (click)="loadSettings()"
+          class="cursor-pointer rounded-xl bg-[#0f172a] px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition"
         >
-          Delete Account
+          Retry
         </button>
       </div>
-    </div>
+    }
 
-    <!-- Delete Account Confirmation Modal -->
-    @if (showDeleteConfirm()) {
-      <div class="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-        <div class="bg-slate-900 border border-red-500/30 rounded-2xl p-6 sm:p-8 max-w-md w-full shadow-2xl space-y-4">
-          <h3 class="text-xl font-bold text-red-400">Delete your account?</h3>
-          <p class="text-slate-300 text-sm leading-relaxed">
-            This will permanently delete your profile, media files, and event access.
-            Please type your email <span class="font-semibold text-white bg-slate-800 px-2 py-0.5 rounded">{{ user()?.email }}</span> to confirm.
-          </p>
-
-          <input
-            type="email"
-            [value]="deleteConfirmInput()"
-            (input)="deleteConfirmInput.set($any($event.target).value)"
-            placeholder="Type your email here"
-            class="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 focus:border-red-500 focus:outline-none transition text-white text-sm"
+    <div class="grid grid-cols-1 gap-6 xl:grid-cols-12 items-start">
+      <div class="xl:col-span-7">
+        <section class="rounded-2xl border border-[#e2e8f0] bg-white p-6 shadow-2xs space-y-5">
+      @if (user(); as u) {
+        <div class="flex items-center gap-4 border-b border-[#e2e8f0] pb-5">
+          <app-user-avatar
+            [name]="u.displayName || u.email"
+            [avatarUrl]="u.avatarUrl"
+            size="lg"
+            tone="slate"
+            [decorative]="true"
           />
+          <div>
+            <h2 class="text-base font-semibold text-[#0f172a]">{{ u.displayName || 'Sangrah Member' }}</h2>
+            <p class="text-xs text-[#64748b]">{{ u.email }}</p>
+            @if (u.username) {
+              <p class="text-xs font-medium text-[#334155]">&#64;{{ u.username }}</p>
+            }
+          </div>
+        </div>
+      }
 
-          @if (deleteError()) {
-            <div class="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-xs">
-              {{ deleteError() }}
+      <form [formGroup]="accountForm" (ngSubmit)="saveAccountSettings()" class="space-y-4">
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label for="acc-display" class="mb-1.5 block text-xs font-semibold text-[#0f172a]">Display Name</label>
+            <input
+              id="acc-display"
+              type="text"
+              formControlName="displayName"
+              class="w-full rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2.5 text-sm text-[#0f172a] outline-none focus:border-[#0f172a]"
+            />
+          </div>
+
+          <div>
+            <label for="acc-username" class="mb-1.5 block text-xs font-semibold text-[#0f172a]">Username</label>
+            <div class="relative">
+              <span class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-[#64748b]">&#64;</span>
+              <input
+                id="acc-username"
+                type="text"
+                formControlName="username"
+                (ngModelChange)="onUsernameChanged($event)"
+                class="w-full rounded-xl border border-[#e2e8f0] bg-white py-2.5 pl-8 pr-3.5 text-sm text-[#0f172a] outline-none focus:border-[#0f172a]"
+              />
             </div>
-          }
+            @if (usernameStatus() === 'checking') {
+              <p class="mt-1 text-xs text-[#64748b]">Checking availability...</p>
+            } @else if (usernameStatus() === 'available') {
+              <p class="mt-1 text-xs text-emerald-700">Username is available.</p>
+            } @else if (usernameStatus() === 'taken') {
+              <p class="mt-1 text-xs text-red-600">That username is already taken.</p>
+            } @else if (usernameStatus() === 'invalid') {
+              <p class="mt-1 text-xs text-red-600">{{ usernameRuleHint }}</p>
+            }
+          </div>
+        </div>
 
-          <div class="flex gap-3 pt-2">
+        <div>
+          <label for="acc-bio" class="mb-1.5 block text-xs font-semibold text-[#0f172a]">Bio</label>
+          <textarea
+            id="acc-bio"
+            rows="2"
+            formControlName="bio"
+            placeholder="Share a quick intro for your profile..."
+            class="w-full resize-none rounded-xl border border-[#e2e8f0] bg-white p-3 text-sm text-[#0f172a] outline-none focus:border-[#0f172a]"
+          ></textarea>
+        </div>
+
+        <div>
+          <label for="acc-email" class="mb-1.5 block text-xs font-semibold text-[#0f172a]">Email Address</label>
+          <input
+            id="acc-email"
+            type="email"
+            formControlName="email"
+            class="w-full cursor-not-allowed rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3.5 py-2.5 text-sm text-[#64748b]"
+          />
+        </div>
+
+        <label class="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-4 py-3">
+          <div>
+            <p class="text-sm font-medium text-[#0f172a]">Public Profile</p>
+            <p class="text-xs text-[#64748b]">Allow others with your /u/&#123;username&#125; link to see your bio and Public events.</p>
+          </div>
+          <input type="checkbox" formControlName="isProfilePublic" class="h-5 w-5 accent-[#0f172a]" />
+        </label>
+
+        <div class="flex justify-end pt-2">
+          <button
+            type="submit"
+            [disabled]="accountForm.invalid || savingProfile() || usernameStatus() === 'taken' || usernameStatus() === 'invalid'"
+            class="cursor-pointer rounded-xl bg-[#0f172a] px-5 py-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+          >
+            {{ savingProfile() ? 'Saving...' : 'Save Account Details' }}
+          </button>
+        </div>
+      </form>
+    </section>
+      </div>
+
+      <div class="xl:col-span-5 space-y-6">
+        <!-- Change Password Card -->
+        <section class="rounded-2xl border border-[#e2e8f0] bg-white p-6 shadow-2xs space-y-4">
+      <div>
+        <h2 class="text-base font-semibold text-[#0f172a]">Change Password</h2>
+        <p class="text-xs text-[#64748b]">Update your sign-in password. We require 8+ characters with mixed case, number, and symbol.</p>
+      </div>
+
+      @if (passwordError()) {
+        <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700">
+          {{ passwordError() }}
+        </div>
+      }
+
+      <form [formGroup]="passwordForm" (ngSubmit)="onChangePassword()" class="space-y-4">
+        <div>
+          <label for="cur-pwd" class="mb-1.5 block text-xs font-semibold text-[#0f172a]">Current Password</label>
+          <div class="relative">
+            <input
+              id="cur-pwd"
+              [type]="showCurrentPwd() ? 'text' : 'password'"
+              formControlName="currentPassword"
+              autocomplete="current-password"
+              class="w-full rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2.5 pr-16 text-sm text-[#0f172a] outline-none focus:border-[#0f172a]"
+            />
             <button
               type="button"
-              (click)="cancelDelete()"
-              [disabled]="isDeleting()"
-              class="flex-1 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium text-sm transition"
+              (click)="showCurrentPwd.set(!showCurrentPwd())"
+              class="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer text-xs font-medium text-[#64748b] hover:text-[#0f172a]"
             >
-              Cancel
-            </button>
-            <button
-              type="button"
-              (click)="confirmDelete()"
-              [disabled]="isDeleting() || deleteConfirmInput() !== user()?.email"
-              class="flex-1 px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-semibold text-sm transition disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
-            >
-              @if (isDeleting()) {
-                <span class="inline-block w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
-                <span>Deleting...</span>
-              } @else {
-                <span>Delete Forever</span>
-              }
+              {{ showCurrentPwd() ? 'Hide' : 'Show' }}
             </button>
           </div>
         </div>
+
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label for="new-pwd" class="mb-1.5 block text-xs font-semibold text-[#0f172a]">New Password</label>
+            <div class="relative">
+              <input
+                id="new-pwd"
+                [type]="showNewPwd() ? 'text' : 'password'"
+                formControlName="newPassword"
+                autocomplete="new-password"
+                class="w-full rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2.5 pr-16 text-sm text-[#0f172a] outline-none focus:border-[#0f172a]"
+              />
+              <button
+                type="button"
+                (click)="showNewPwd.set(!showNewPwd())"
+                class="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer text-xs font-medium text-[#64748b] hover:text-[#0f172a]"
+              >
+                {{ showNewPwd() ? 'Hide' : 'Show' }}
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label for="conf-pwd" class="mb-1.5 block text-xs font-semibold text-[#0f172a]">Confirm New Password</label>
+            <input
+              id="conf-pwd"
+              [type]="showNewPwd() ? 'text' : 'password'"
+              formControlName="confirmPassword"
+              autocomplete="new-password"
+              class="w-full rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2.5 text-sm text-[#0f172a] outline-none focus:border-[#0f172a]"
+            />
+          </div>
+        </div>
+
+        <div class="flex justify-end">
+          <button
+            type="submit"
+            [disabled]="changingPassword()"
+            class="cursor-pointer rounded-xl bg-[#0f172a] px-5 py-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+          >
+            {{ changingPassword() ? 'Updating...' : 'Update Password' }}
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Notification Preferences Card -->
+    <section class="rounded-2xl border border-[#e2e8f0] bg-white p-6 shadow-2xs space-y-4">
+      <div>
+        <h2 class="text-base font-semibold text-[#0f172a]">Notification Preferences</h2>
+        <p class="text-xs text-[#64748b]">Choose how Sangrah alerts you about activity, requests, and invoices.</p>
       </div>
-    }
+
+      <div class="space-y-3">
+        <label class="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-4 py-3">
+          <div>
+            <p class="text-sm font-medium text-[#0f172a]">In-App Notifications</p>
+            <p class="text-xs text-[#64748b]">Show alerts in the bell dropdown and notifications feed.</p>
+          </div>
+          <input
+            type="checkbox"
+            [ngModel]="inAppEnabled()"
+            (ngModelChange)="togglePreference('inApp', $event)"
+            [disabled]="savingPreferences()"
+            class="h-5 w-5 accent-[#0f172a]"
+          />
+        </label>
+
+        <label class="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-4 py-3">
+          <div>
+            <p class="text-sm font-medium text-[#0f172a]">Email Notifications</p>
+            <p class="text-xs text-[#64748b]">Send security notices, billing invoices, and request updates to your email.</p>
+          </div>
+          <input
+            type="checkbox"
+            [ngModel]="emailEnabled()"
+            (ngModelChange)="togglePreference('email', $event)"
+            [disabled]="savingPreferences()"
+            class="h-5 w-5 accent-[#0f172a]"
+          />
+        </label>
+      </div>
+    </section>
+
+    <!-- Danger Zone Card -->
+    <section class="rounded-2xl border border-red-200 bg-red-50/40 p-6 space-y-4">
+      <div>
+        <h2 class="text-base font-semibold text-red-900">Danger Zone</h2>
+        <p class="mt-1 text-xs leading-relaxed text-red-700">
+          Deleting your account enters a grace window until <strong>11:55 PM IST today</strong> (sign back in anytime before 11:55 PM IST to recover it), or you can wipe everything immediately below.
+        </p>
+      </div>
+
+      <div class="flex flex-wrap gap-3">
+        <button
+          type="button"
+          (click)="softDeleteDialogOpen.set(true)"
+          [disabled]="isDeleting()"
+          class="cursor-pointer rounded-xl border border-red-300 bg-white px-4 py-2.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+        >
+          Delete Account (Recoverable until 11:55 PM IST)
+        </button>
+        <button
+          type="button"
+          (click)="openPermanentDelete()"
+          [disabled]="isDeleting()"
+          class="cursor-pointer rounded-xl bg-red-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+        >
+          Delete Account Permanently Now
+        </button>
+      </div>
+    </section>
+      </div>
+    </div>
   </div>
+
+  <!-- Soft Delete Confirm -->
+  <app-confirm-dialog
+    [open]="softDeleteDialogOpen()"
+    title="Schedule account deletion?"
+    message="You will be signed out immediately, and your account, gallery, events, and billing data will permanently purge at 11:55 PM IST today unless you log back in before then."
+    confirmLabel="Delete Account"
+    [destructive]="true"
+    (confirmed)="executeSoftDeleteAccount()"
+    (cancelled)="softDeleteDialogOpen.set(false)"
+  ></app-confirm-dialog>
+
+  <!-- Immediate Permanent Delete Confirmation Modal -->
+  @if (permanentDeleteDialogOpen()) {
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs" role="dialog" aria-modal="true">
+      <div class="w-full max-w-md rounded-2xl border border-red-200 bg-white p-6 shadow-xl space-y-4">
+        <h3 class="text-lg font-semibold text-red-900">Permanently Wipe Account?</h3>
+        <p class="text-xs leading-relaxed text-[#334155]">
+          This skips the 11:55 PM IST grace window and permanently erases your account, all events, all photos/videos, and billing records right now.
+        </p>
+        <div>
+          <label class="mb-1.5 block text-xs font-medium text-[#0f172a]">
+            Type <strong>{{ user()?.email }}</strong> to confirm:
+          </label>
+          <input
+            type="email"
+            [ngModel]="permanentConfirmEmail()"
+            (ngModelChange)="permanentConfirmEmail.set($event)"
+            placeholder="you@example.com"
+            class="w-full rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2 text-sm text-[#0f172a] outline-none focus:border-red-600"
+          />
+        </div>
+        <div class="flex justify-end gap-2">
+          <button
+            type="button"
+            (click)="permanentDeleteDialogOpen.set(false)"
+            class="cursor-pointer rounded-xl border border-[#e2e8f0] bg-white px-4 py-2 text-xs font-medium text-[#334155]"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            (click)="executePermanentDeleteAccount()"
+            [disabled]="isDeleting()"
+            class="cursor-pointer rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+          >
+            {{ isDeleting() ? 'Deleting...' : 'Permanently Delete Forever' }}
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <app-purge-window-notice-dialog
+    [open]="!!purgeNotice()"
+    [message]="purgeNotice()?.message || ''"
+    [resumesAt]="purgeNotice()?.resumesAt"
+    [allowPermanentDeleteNow]="true"
+    (permanentDeleteRequested)="openPermanentDelete()"
+    (closed)="purgeNotice.set(null)"
+  ></app-purge-window-notice-dialog>
 </app-layout>

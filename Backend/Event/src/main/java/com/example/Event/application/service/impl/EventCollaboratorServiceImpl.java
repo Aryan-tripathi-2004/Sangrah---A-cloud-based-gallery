@@ -7,14 +7,14 @@ import com.example.Event.api.dto.response.CollaboratorMutationResponse;
 import com.example.Event.api.dto.response.CollaboratorResponse;
 import com.example.Event.api.dto.response.CollaboratorsResponse;
 import com.example.Event.api.dto.response.MessageResponse;
+import com.example.Event.application.service.helper.EventCollaboratorPersistenceHelper;
 import com.example.Event.application.service.interfaces.IEmailNotificationService;
-import com.example.Event.application.service.interfaces.IEventAccessService;
 import com.example.Event.application.service.interfaces.IEventActivityLogService;
 import com.example.Event.application.service.interfaces.IEventCollaboratorService;
-import com.example.Event.infrastructure.persistence.document.EventActivityLogDocument;
 import com.example.Event.infrastructure.client.NotificationIntegrationService;
 import com.example.Event.infrastructure.client.UserIntegrationService;
 import com.example.Event.infrastructure.mapper.EventCollaboratorMapper;
+import com.example.Event.infrastructure.persistence.document.EventActivityLogDocument;
 import com.example.Event.infrastructure.persistence.document.EventDocument;
 import com.example.Event.infrastructure.persistence.repository.EventRepository;
 import com.example.Event.shared.enums.EventVisibility;
@@ -24,20 +24,25 @@ import com.example.Event.shared.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Optional;
+import java.util.Map;
+import java.util.Set;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class EventCollaboratorServiceImpl implements IEventCollaboratorService {
 
+    private static final UserIntegrationService.UserProfile FALLBACK_PROFILE =
+            new UserIntegrationService.UserProfile("unknown", "User", null, null, null);
+
     private final EventRepository eventRepository;
+    private final EventCollaboratorPersistenceHelper persistenceHelper;
     private final NotificationIntegrationService notificationIntegrationService;
     private final IEmailNotificationService emailNotificationService;
     private final UserIntegrationService userIntegrationService;
@@ -45,7 +50,6 @@ public class EventCollaboratorServiceImpl implements IEventCollaboratorService {
     private final IEventActivityLogService activityLogService;
 
     @Override
-    @Transactional
     public CollaboratorMutationResponse addCollaborator(
             String eventId,
             AddCollaboratorRequest request,
@@ -53,7 +57,7 @@ public class EventCollaboratorServiceImpl implements IEventCollaboratorService {
         String collaboratorId = resolveCollaboratorUserId(request.userEmail());
         CollaboratorPermissionsRequest permissions = request.resolvedPermissions();
 
-        EventDocument.EventCollaborator collaborator = addCollaboratorDocument(
+        EventCollaboratorPersistenceHelper.CollaboratorWriteResult result = persistenceHelper.addCollaborator(
                 eventId,
                 collaboratorId,
                 permissions.uploadMediaOrFalse(),
@@ -64,22 +68,19 @@ public class EventCollaboratorServiceImpl implements IEventCollaboratorService {
                 permissions.editEventDetailsOrFalse(),
                 userId);
 
-        EventDocument event = findEvent(eventId);
-        String collaboratorName = userIntegrationService.getUserDisplayName(collaboratorId);
-        activityLogService.logActivity(EventActivityLogDocument.builder()
-                .eventId(eventId)
-                .eventTitle(event != null ? event.getTitle() : "Event")
-                .ownerUserId(event != null ? event.getOwnerUserId() : userId)
-                .actorUserId(userId)
-                .actorName(userIntegrationService.getUserDisplayName(userId))
-                .actorRole("OWNER")
-                .actionType("COLLABORATOR_ADDED")
-                .details("Added collaborator: " + collaboratorName)
-                .timestamp(Instant.now())
-                .build());
+        Map<String, UserIntegrationService.UserProfile> profiles = fetchPairProfiles(userId, collaboratorId);
+        UserIntegrationService.UserProfile ownerProfile = profiles.getOrDefault(userId, FALLBACK_PROFILE);
+        UserIntegrationService.UserProfile collaboratorProfile = profiles.getOrDefault(collaboratorId, FALLBACK_PROFILE);
 
+        notifyCollaboratorAdded(result, collaboratorId, ownerProfile, collaboratorProfile, request.userEmail());
+        logOwnerActivity(result.eventId(), result.eventTitle(), result.ownerUserId(), userId,
+                ownerProfile.displayName(), "COLLABORATOR_ADDED",
+                "Added collaborator: " + collaboratorProfile.displayName());
+
+        String resolvedEmail = hasText(request.userEmail()) ? request.userEmail() : collaboratorProfile.email();
         return collaboratorMapper.toMutationResponse(
-                enrichCollaborator(collaborator, request.userEmail()),
+                collaboratorMapper.toResponse(
+                        result.collaborator(), resolvedEmail, collaboratorProfile.displayName(), collaboratorProfile.avatarUrl()),
                 "Collaborator added successfully");
     }
 
@@ -94,48 +95,58 @@ public class EventCollaboratorServiceImpl implements IEventCollaboratorService {
         if (event.getVisibility() == EventVisibility.PROTECTED && !isOwner && !isCollab && requesterUserId == null) {
             throw new ForbiddenOperationException("Authentication required to view collaborators");
         }
-        List<CollaboratorResponse> collaborators = new ArrayList<>();
-        for (EventDocument.EventCollaborator collaborator : getCollaboratorDocuments(eventId)) {
-            if (collaborator.getUserId() == null || collaborator.getUserId().isBlank()) {
+
+        List<EventDocument.EventCollaborator> docs = event.getCollaborators() != null
+                ? event.getCollaborators()
+                : Collections.emptyList();
+        Set<String> collaboratorIds = new LinkedHashSet<>();
+        for (EventDocument.EventCollaborator doc : docs) {
+            if (hasText(doc.getUserId())) {
+                collaboratorIds.add(doc.getUserId());
+            } else {
                 log.warn("Found collaborator with empty userId in event {}", eventId);
+            }
+        }
+        Map<String, UserIntegrationService.UserProfile> profiles =
+                collaboratorIds.isEmpty() ? Map.of() : userIntegrationService.getUserProfiles(collaboratorIds);
+
+        List<CollaboratorResponse> collaborators = new ArrayList<>(collaboratorIds.size());
+        for (EventDocument.EventCollaborator doc : docs) {
+            if (!hasText(doc.getUserId())) {
                 continue;
             }
-            collaborators.add(enrichCollaborator(collaborator, null));
+            UserIntegrationService.UserProfile profile = profiles.getOrDefault(doc.getUserId(), FALLBACK_PROFILE);
+            collaborators.add(collaboratorMapper.toResponse(
+                    doc, profile.email(), profile.displayName(), profile.avatarUrl()));
         }
         return collaboratorMapper.toCollaboratorsResponse(eventId, collaborators);
     }
 
     @Override
-    @Transactional
     public MessageResponse removeCollaborator(
             String eventId,
             String collaboratorUserId,
             String userId) {
-        if (collaboratorUserId == null || collaboratorUserId.isBlank() || "null".equals(collaboratorUserId)) {
+        if (!hasText(collaboratorUserId) || "null".equals(collaboratorUserId)) {
             throw new DomainValidationException("Invalid collaborator ID. Cannot remove corrupted entries.");
         }
 
-        String collaboratorName = userIntegrationService.getUserDisplayName(collaboratorUserId);
-        removeCollaboratorDocument(eventId, collaboratorUserId, userId);
+        EventCollaboratorPersistenceHelper.CollaboratorRemovalResult result =
+                persistenceHelper.removeCollaborator(eventId, collaboratorUserId, userId);
 
-        EventDocument event = findEvent(eventId);
-        activityLogService.logActivity(EventActivityLogDocument.builder()
-                .eventId(eventId)
-                .eventTitle(event != null ? event.getTitle() : "Event")
-                .ownerUserId(event != null ? event.getOwnerUserId() : userId)
-                .actorUserId(userId)
-                .actorName(userIntegrationService.getUserDisplayName(userId))
-                .actorRole("OWNER")
-                .actionType("COLLABORATOR_REMOVED")
-                .details("Removed collaborator: " + collaboratorName)
-                .timestamp(Instant.now())
-                .build());
+        Map<String, UserIntegrationService.UserProfile> profiles = fetchPairProfiles(userId, collaboratorUserId);
+        UserIntegrationService.UserProfile ownerProfile = profiles.getOrDefault(userId, FALLBACK_PROFILE);
+        UserIntegrationService.UserProfile collaboratorProfile = profiles.getOrDefault(collaboratorUserId, FALLBACK_PROFILE);
+
+        notifyCollaboratorRemoved(collaboratorUserId, result.eventId(), result.eventTitle(), collaboratorProfile.email());
+        logOwnerActivity(result.eventId(), result.eventTitle(), result.ownerUserId(), userId,
+                ownerProfile.displayName(), "COLLABORATOR_REMOVED",
+                "Removed collaborator: " + collaboratorProfile.displayName());
 
         return collaboratorMapper.toMessageResponse("Collaborator removed successfully");
     }
 
     @Override
-    @Transactional
     public CollaboratorMutationResponse updateCollaboratorPermissions(
             String eventId,
             String collaboratorUserId,
@@ -143,51 +154,47 @@ public class EventCollaboratorServiceImpl implements IEventCollaboratorService {
             String userId) {
         CollaboratorPermissionsRequest permissions = request.permissions();
 
-        EventDocument.EventCollaborator updated = updateCollaboratorDocument(
-                eventId,
-                collaboratorUserId,
-                permissions.canUploadMedia(),
-                permissions.canReviewMedia(),
-                permissions.canReviewAccessRequests(),
-                permissions.canDirectUpload(),
-                permissions.canDeleteMedia(),
-                permissions.canEditEventDetails(),
-                userId);
+        EventCollaboratorPersistenceHelper.CollaboratorWriteResult result =
+                persistenceHelper.updateCollaboratorPermissions(
+                        eventId,
+                        collaboratorUserId,
+                        permissions.canUploadMedia(),
+                        permissions.canReviewMedia(),
+                        permissions.canReviewAccessRequests(),
+                        permissions.canDirectUpload(),
+                        permissions.canDeleteMedia(),
+                        permissions.canEditEventDetails(),
+                        userId);
 
-        EventDocument event = findEvent(eventId);
-        String collaboratorName = userIntegrationService.getUserDisplayName(collaboratorUserId);
-        activityLogService.logActivity(EventActivityLogDocument.builder()
-                .eventId(eventId)
-                .eventTitle(event != null ? event.getTitle() : "Event")
-                .ownerUserId(event != null ? event.getOwnerUserId() : userId)
-                .actorUserId(userId)
-                .actorName(userIntegrationService.getUserDisplayName(userId))
-                .actorRole("OWNER")
-                .actionType("PERMISSIONS_UPDATED")
-                .details("Updated permissions for collaborator: " + collaboratorName)
-                .timestamp(Instant.now())
-                .build());
+        Map<String, UserIntegrationService.UserProfile> profiles = fetchPairProfiles(userId, collaboratorUserId);
+        UserIntegrationService.UserProfile ownerProfile = profiles.getOrDefault(userId, FALLBACK_PROFILE);
+        UserIntegrationService.UserProfile collaboratorProfile = profiles.getOrDefault(collaboratorUserId, FALLBACK_PROFILE);
+
+        logOwnerActivity(result.eventId(), result.eventTitle(), result.ownerUserId(), userId,
+                ownerProfile.displayName(), "PERMISSIONS_UPDATED",
+                "Updated permissions for collaborator: " + collaboratorProfile.displayName());
 
         return collaboratorMapper.toMutationResponse(
-                enrichCollaborator(updated, null),
+                collaboratorMapper.toResponse(
+                        result.collaborator(),
+                        collaboratorProfile.email(),
+                        collaboratorProfile.displayName(),
+                        collaboratorProfile.avatarUrl()),
                 "Collaborator permissions updated successfully");
     }
 
     @Override
     public boolean hasPermission(String eventId, String userId, String permission) {
         EventDocument event = findEvent(eventId);
-        if (userId == null || userId.isBlank()) {
+        if (!hasText(userId)) {
             return false;
         }
-
         if (event.getOwnerUserId().equals(userId)) {
             return true;
         }
-
         if (event.getCollaborators() == null) {
             return false;
         }
-
         return event.getCollaborators().stream()
                 .filter(collaborator -> userId.equals(collaborator.getUserId()))
                 .anyMatch(collaborator -> hasPermission(collaborator, permission));
@@ -195,132 +202,49 @@ public class EventCollaboratorServiceImpl implements IEventCollaboratorService {
 
     @Override
     public boolean isCollaborator(String eventId, String userId) {
-        if (userId == null || userId.isBlank()) {
+        if (!hasText(userId)) {
             return false;
         }
-
         EventDocument event = findEvent(eventId);
         if (event.getCollaborators() == null) {
             return false;
         }
-
         return event.getCollaborators().stream()
                 .anyMatch(collaborator -> userId.equals(collaborator.getUserId()));
     }
 
-    private List<EventDocument.EventCollaborator> getCollaboratorDocuments(String eventId) {
-        EventDocument event = findEvent(eventId);
-        return event.getCollaborators() != null ? event.getCollaborators() : Collections.emptyList();
+    private Map<String, UserIntegrationService.UserProfile> fetchPairProfiles(String firstId, String secondId) {
+        Set<String> ids = new LinkedHashSet<>();
+        if (hasText(firstId)) ids.add(firstId);
+        if (hasText(secondId)) ids.add(secondId);
+        return ids.isEmpty() ? Map.of() : userIntegrationService.getUserProfiles(ids);
     }
 
-    private EventDocument.EventCollaborator addCollaboratorDocument(
+    private void logOwnerActivity(
             String eventId,
-            String collaboratorId,
-            Boolean canUploadMedia,
-            Boolean canReviewMedia,
-            Boolean canReviewAccessRequests,
-            Boolean canDirectUpload,
-            Boolean canDeleteMedia,
-            Boolean canEditEventDetails,
-            String ownerUserId) {
-        EventDocument event = findEvent(eventId);
-        validateOwner(event, ownerUserId);
-
-        if (event.getCollaborators() != null) {
-            boolean alreadyExists = event.getCollaborators().stream()
-                    .anyMatch(collaborator -> collaboratorId.equals(collaborator.getUserId()));
-            if (alreadyExists) {
-                throw new DomainValidationException("User is already a collaborator on this event");
-            }
-        }
-
-        EventDocument.EventCollaborator newCollaborator = EventDocument.EventCollaborator.builder()
-                .userId(collaboratorId)
-                .canUploadMedia(Boolean.TRUE.equals(canUploadMedia))
-                .canReviewMedia(Boolean.TRUE.equals(canReviewMedia))
-                .canReviewAccessRequests(Boolean.TRUE.equals(canReviewAccessRequests))
-                .canDirectUpload(Boolean.TRUE.equals(canDirectUpload))
-                .canDeleteMedia(Boolean.TRUE.equals(canDeleteMedia))
-                .canEditEventDetails(Boolean.TRUE.equals(canEditEventDetails))
-                .addedAt(Instant.now())
-                .addedByUserId(ownerUserId)
-                .build();
-
-        if (event.getCollaborators() == null) {
-            event.setCollaborators(new ArrayList<>());
-        }
-        event.getCollaborators().add(newCollaborator);
-        eventRepository.save(event);
-
-        notifyCollaboratorAdded(newCollaborator, event, ownerUserId);
-        return newCollaborator;
-    }
-
-    private void removeCollaboratorDocument(String eventId, String collaboratorId, String ownerUserId) {
-        EventDocument event = findEvent(eventId);
-        validateOwner(event, ownerUserId);
-
-        String eventTitle = event.getTitle();
-        notifyCollaboratorRemoved(collaboratorId, eventId, eventTitle);
-
-        if (event.getCollaborators() != null) {
-            event.getCollaborators().removeIf(collaborator ->
-                    collaborator.getUserId() == null || collaboratorId.equals(collaborator.getUserId()));
-            eventRepository.save(event);
-        }
-    }
-
-    private EventDocument.EventCollaborator updateCollaboratorDocument(
-            String eventId,
-            String collaboratorId,
-            Boolean canUploadMedia,
-            Boolean canReviewMedia,
-            Boolean canReviewAccessRequests,
-            Boolean canDirectUpload,
-            Boolean canDeleteMedia,
-            Boolean canEditEventDetails,
-            String ownerUserId) {
-        EventDocument event = findEvent(eventId);
-        validateOwner(event, ownerUserId);
-
-        Optional<EventDocument.EventCollaborator> collaborator = event.getCollaborators() == null
-                ? Optional.empty()
-                : event.getCollaborators().stream()
-                        .filter(candidate -> collaboratorId.equals(candidate.getUserId()))
-                        .findFirst();
-
-        if (collaborator.isEmpty()) {
-            throw new ResourceNotFoundException("Collaborator not found: " + collaboratorId);
-        }
-
-        EventDocument.EventCollaborator updated = collaborator.get();
-        if (canUploadMedia != null) {
-            updated.setCanUploadMedia(canUploadMedia);
-        }
-        if (canReviewMedia != null) {
-            updated.setCanReviewMedia(canReviewMedia);
-        }
-        if (canReviewAccessRequests != null) {
-            updated.setCanReviewAccessRequests(canReviewAccessRequests);
-        }
-        if (canDirectUpload != null) {
-            updated.setCanDirectUpload(canDirectUpload);
-        }
-        if (canDeleteMedia != null) {
-            updated.setCanDeleteMedia(canDeleteMedia);
-        }
-        if (canEditEventDetails != null) {
-            updated.setCanEditEventDetails(canEditEventDetails);
-        }
-
-        eventRepository.save(event);
-        return updated;
+            String eventTitle,
+            String ownerUserId,
+            String actorUserId,
+            String actorName,
+            String actionType,
+            String details) {
+        activityLogService.logActivity(EventActivityLogDocument.builder()
+                .eventId(eventId)
+                .eventTitle(eventTitle)
+                .ownerUserId(ownerUserId)
+                .actorUserId(actorUserId)
+                .actorName(actorName)
+                .actorRole("OWNER")
+                .actionType(actionType)
+                .details(details)
+                .timestamp(Instant.now())
+                .build());
     }
 
     private String resolveCollaboratorUserId(String userEmail) {
         try {
             String collaboratorId = userIntegrationService.getUserIdByEmail(userEmail);
-            if (collaboratorId == null || collaboratorId.isBlank()) {
+            if (!hasText(collaboratorId)) {
                 throw new DomainValidationException("User ID not found for email: " + userEmail);
             }
             return collaboratorId;
@@ -331,37 +255,32 @@ public class EventCollaboratorServiceImpl implements IEventCollaboratorService {
         }
     }
 
-    private CollaboratorResponse enrichCollaborator(EventDocument.EventCollaborator collaborator, String knownEmail) {
-        UserIntegrationService.UserProfile profile = userIntegrationService.getUserProfile(collaborator.getUserId());
-        String resolvedEmail = (knownEmail != null && !knownEmail.isBlank()) ? knownEmail : profile.email();
-        return collaboratorMapper.toResponse(collaborator, resolvedEmail, profile.displayName(), profile.avatarUrl());
-    }
-
     private void notifyCollaboratorAdded(
-            EventDocument.EventCollaborator collaborator,
-            EventDocument event,
-            String ownerUserId) {
+            EventCollaboratorPersistenceHelper.CollaboratorWriteResult result,
+            String collaboratorId,
+            UserIntegrationService.UserProfile ownerProfile,
+            UserIntegrationService.UserProfile collaboratorProfile,
+            String fallbackEmail) {
         try {
-            String ownerEmail = userIntegrationService.getUserEmail(ownerUserId);
             notificationIntegrationService.notifyCollaboratorAdded(
-                    collaborator.getUserId(),
-                    event.getId(),
-                    event.getTitle(),
-                    ownerEmail);
+                    collaboratorId,
+                    result.eventId(),
+                    result.eventTitle(),
+                    ownerProfile.email());
         } catch (Exception e) {
             log.warn("Failed to send collaborator added notification: {}", e.getMessage());
         }
 
         try {
-            String ownerName = userIntegrationService.getUserDisplayName(ownerUserId);
-            String collaboratorEmail = userIntegrationService.getUserEmail(collaborator.getUserId());
-            emailNotificationService.sendCollaboratorAddedEmail(collaboratorEmail, event.getTitle(), ownerName);
+            String email = hasText(collaboratorProfile.email()) ? collaboratorProfile.email() : fallbackEmail;
+            emailNotificationService.sendCollaboratorAddedEmail(email, result.eventTitle(), ownerProfile.displayName());
         } catch (Exception e) {
             log.warn("Failed to send collaborator added email: {}", e.getMessage());
         }
     }
 
-    private void notifyCollaboratorRemoved(String collaboratorId, String eventId, String eventTitle) {
+    private void notifyCollaboratorRemoved(
+            String collaboratorId, String eventId, String eventTitle, String collaboratorEmail) {
         try {
             notificationIntegrationService.notifyCollaboratorRemoved(collaboratorId, eventId, eventTitle);
         } catch (Exception e) {
@@ -369,7 +288,6 @@ public class EventCollaboratorServiceImpl implements IEventCollaboratorService {
         }
 
         try {
-            String collaboratorEmail = userIntegrationService.getUserEmail(collaboratorId);
             emailNotificationService.sendCollaboratorRemovedEmail(collaboratorEmail, eventTitle);
         } catch (Exception e) {
             log.warn("Failed to send collaborator removed email: {}", e.getMessage());
@@ -388,15 +306,12 @@ public class EventCollaboratorServiceImpl implements IEventCollaboratorService {
         };
     }
 
-    private void validateOwner(EventDocument event, String ownerUserId) {
-        if (!event.getOwnerUserId().equals(ownerUserId)) {
-            throw new ForbiddenOperationException("Only event owner can manage collaborators");
-        }
+    private boolean hasText(String value) {
+        return value != null && !value.isBlank();
     }
 
     private EventDocument findEvent(String eventId) {
         return eventRepository.findById(eventId)
                 .orElseThrow(() -> new ResourceNotFoundException("Event not found: " + eventId));
     }
-
 }

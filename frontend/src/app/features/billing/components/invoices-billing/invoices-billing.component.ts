@@ -9,6 +9,7 @@ import { InvoiceDetailModalComponent } from './invoice-detail-modal/invoice-deta
 import { DateRangeSelection } from '../../../../shared/components/date-range-picker/date-range-picker.component';
 import { InfiniteScrollTriggerComponent } from '../../../../shared/components/infinite-scroll-trigger/infinite-scroll-trigger.component';
 import { formatCurrency, formatRatePerGbDay, formatRatePerGbMonth, resolveBillingErrorMessage, resolveCurrencySymbol } from '../../utils/billing-format.utils';
+import { UiToastService } from '../../../../shared/ui/toast.service';
 
 @Component({
   selector: 'app-invoices-billing',
@@ -19,6 +20,7 @@ import { formatCurrency, formatRatePerGbDay, formatRatePerGbMonth, resolveBillin
 })
 export class InvoicesBillingComponent {
   private readonly billingApi = inject(BillingApiService);
+  private readonly toast = inject(UiToastService);
   private readonly destroyRef = inject(DestroyRef);
   private listGen = 0;
   private detailGen = 0;
@@ -126,7 +128,13 @@ export class InvoicesBillingComponent {
       this.invoices.set([]);
     }
 
-    this.billingApi.getInvoices({ page: page.toString(), size: this.pageSize.toString() })
+    const range = this.dateRange();
+    this.billingApi.getInvoices({
+      page: page.toString(),
+      size: this.pageSize.toString(),
+      ...(range?.startDate ? { startDate: range.startDate } : {}),
+      ...(range?.endDate ? { endDate: range.endDate } : {}),
+    })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (res) => {
@@ -170,7 +178,8 @@ export class InvoicesBillingComponent {
       this.payments.set([]);
     }
 
-    this.billingApi.getPaymentHistory(page, this.pageSize)
+    const range = this.dateRange();
+    this.billingApi.getPaymentHistory(page, this.pageSize, range?.startDate, range?.endDate)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (res) => {
@@ -296,7 +305,7 @@ export class InvoicesBillingComponent {
         window.URL.revokeObjectURL(url);
       },
       error: (err) => {
-        console.error('Failed to download invoice PDF:', err);
+        this.toast.error(resolveBillingErrorMessage(err, 'Failed to download invoice PDF.'));
       }
     });
   }

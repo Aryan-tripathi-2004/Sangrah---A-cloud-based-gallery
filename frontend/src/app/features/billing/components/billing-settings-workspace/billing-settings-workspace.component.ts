@@ -5,6 +5,8 @@ import { forkJoin, of, timer } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 import { BillingApiService, StorageUsageSummaryResponse, UserBillingSettingsDTO } from '../../../../core/api/services/billing-api.service';
 import { ConfirmDialogComponent } from '../../../../shared/components/confirm-dialog/confirm-dialog.component';
+import { UiToastService } from '../../../../shared/ui/toast.service';
+import { resolveBillingErrorMessage } from '../../utils/billing-format.utils';
 import { SettingsPlanUsageComponent } from './settings-plan-usage/settings-plan-usage.component';
 import { SettingsPaymentMethodsComponent, NewPaymentMethodPayload } from './settings-payment-methods/settings-payment-methods.component';
 import { SettingsBillingAlertsComponent } from './settings-billing-alerts/settings-billing-alerts.component';
@@ -59,6 +61,7 @@ export interface BillingSettingsFormModel {
 })
 export class BillingSettingsWorkspaceComponent implements OnInit {
   private readonly api = inject(BillingApiService);
+  private readonly toast = inject(UiToastService);
   private readonly destroyRef = inject(DestroyRef);
 
   readonly isLoading = signal<boolean>(true);
@@ -201,11 +204,15 @@ export class BillingSettingsWorkspaceComponent implements OnInit {
         this.settings.set(res);
         this.isSaving.set(false);
         this.saveSuccess.set(true);
+        this.toast.success('Billing settings saved.');
         timer(3000)
           .pipe(takeUntilDestroyed(this.destroyRef))
           .subscribe(() => this.saveSuccess.set(false));
       },
-      error: () => this.isSaving.set(false)
+      error: (err) => {
+        this.isSaving.set(false);
+        this.toast.error(resolveBillingErrorMessage(err, 'Failed to save billing settings.'));
+      }
     });
   }
 
@@ -216,7 +223,15 @@ export class BillingSettingsWorkspaceComponent implements OnInit {
       last4Digits: payload.last4Digits,
       upiId: payload.upiId,
       isDefault: false,
-    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (res) => this.settings.set(res) });
+    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (res) => {
+        this.settings.set(res);
+        this.toast.success('Payment method added.');
+      },
+      error: (err) => {
+        this.toast.error(resolveBillingErrorMessage(err, 'Failed to add payment method.'));
+      },
+    });
   }
 
   deletePayment(id: string): void {
@@ -229,7 +244,15 @@ export class BillingSettingsWorkspaceComponent implements OnInit {
     if (!id) return;
     this.api.deletePaymentMethod(id)
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({ next: (res) => this.settings.set(res) });
+      .subscribe({
+        next: (res) => {
+          this.settings.set(res);
+          this.toast.success('Payment method removed.');
+        },
+        error: (err) => {
+          this.toast.error(resolveBillingErrorMessage(err, 'Failed to remove payment method.'));
+        },
+      });
   }
 
   cancelDeletePayment(): void {
@@ -239,6 +262,14 @@ export class BillingSettingsWorkspaceComponent implements OnInit {
   setDefaultPayment(id: string): void {
     this.api.setDefaultPaymentMethod(id)
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({ next: (res) => this.settings.set(res) });
+      .subscribe({
+        next: (res) => {
+          this.settings.set(res);
+          this.toast.success('Default payment method updated.');
+        },
+        error: (err) => {
+          this.toast.error(resolveBillingErrorMessage(err, 'Failed to update default payment method.'));
+        },
+      });
   }
 }

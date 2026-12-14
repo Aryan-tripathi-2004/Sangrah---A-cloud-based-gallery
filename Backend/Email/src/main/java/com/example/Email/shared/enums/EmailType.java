@@ -18,6 +18,15 @@ public enum EmailType {
     /** Generic notification email (e.g. system alerts). */
     NOTIFICATION,
 
+    /** Alias used by internal alerting callers. */
+    GENERIC_NOTIFICATION,
+
+    /** Confirmation email sent when user requests scheduled account deletion before 11:55 PM IST. */
+    ACCOUNT_DELETION_SCHEDULED,
+
+    /** Security alert email sent after user changes password. */
+    PASSWORD_CHANGED,
+
     /** Notification sent when a collaborator is added to a gallery. */
     COLLABORATOR_ADDED,
 

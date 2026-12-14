@@ -1,6 +1,7 @@
 package com.example.Auth.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PostConstruct;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -9,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.lang.NonNull;
@@ -30,11 +32,17 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Configuration
 @EnableWebSecurity
 @RequiredArgsConstructor
 public class SecurityConfig {
+
+    private static final Set<String> KNOWN_WEAK_INTERNAL_SECRETS = Set.of(
+            "sangrah_internal_service_secret_change_in_prod",
+            "your-internal-service-secret-change-in-production"
+    );
 
     private final ObjectMapper objectMapper;
 
@@ -44,8 +52,23 @@ public class SecurityConfig {
     @Value("${internal.service.header:X-Internal-Service-Token}")
     private String internalTokenHeader;
 
-    @Value("${internal.service.secret:sangrah_internal_service_secret_change_in_prod}")
+    @Value("${internal.service.secret:}")
     private String internalServiceSecret;
+
+    @Value("${app.security.strict-secrets:true}")
+    private boolean strictSecrets = true;
+
+    @PostConstruct
+    void validateInternalSecretConfiguration() {
+        if (!strictSecrets) {
+            return;
+        }
+        if (internalServiceSecret == null || internalServiceSecret.isBlank()
+                || KNOWN_WEAK_INTERNAL_SECRETS.contains(internalServiceSecret.trim())) {
+            throw new IllegalStateException(
+                    "INTERNAL_SERVICE_SECRET must be set to a strong non-default secret in strict mode.");
+        }
+    }
 
     @Bean
     public PasswordEncoder passwordEncoder() {
@@ -62,10 +85,10 @@ public class SecurityConfig {
                 // Public endpoints - no authentication required
                 .requestMatchers("/api/v1/auth/register").permitAll()
                 .requestMatchers("/api/v1/auth/login").permitAll()
-                .requestMatchers("/api/v1/auth/logout").permitAll()
                 .requestMatchers("/api/v1/auth/token/refresh").permitAll()
                 .requestMatchers("/api/v1/auth/token/validate").permitAll()
-                .requestMatchers("/internal/api/v1/users/**").hasRole("INTERNAL")
+                .requestMatchers(HttpMethod.GET, "/api/v1/users/availability", "/api/v1/users/public/**").permitAll()
+                .requestMatchers("/internal/**").hasRole("INTERNAL")
 
                 // Actuator and Swagger endpoints
                 .requestMatchers("/actuator/health/**").permitAll()
@@ -73,7 +96,7 @@ public class SecurityConfig {
                 .requestMatchers("/v3/api-docs/**").permitAll()
                 .requestMatchers("/api-docs").permitAll()
 
-                // All other endpoints require authentication
+                // All other endpoints require authentication (including logout & recovery via Gateway)
                 .anyRequest().authenticated()
             )
             .httpBasic(AbstractHttpConfigurer::disable)

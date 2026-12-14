@@ -17,6 +17,16 @@ public record UpdateProfileRequest(
         String avatarUrl,
         
         @Schema(description = "Storage region preference", example = "us-east-1")
-        String storageRegion
+        String storageRegion,
+
+        @jakarta.validation.constraints.Pattern(
+                regexp = "^[a-zA-Z0-9._-]{3,24}$",
+                message = "Username must be 3-24 characters using letters, numbers, '.', '_', or '-'"
+        )
+        @Schema(description = "Unique handle for public profile /u/{username}")
+        String username,
+
+        @Schema(description = "Whether user public profile is visible to others")
+        Boolean isProfilePublic
 ) {
 }

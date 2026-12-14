@@ -1,0 +1,628 @@
+<app-layout>
+  <div class="w-full space-y-6">
+    <!-- Page Header -->
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <h1 class="text-2xl font-bold tracking-tight text-[#0f172a]">Requests</h1>
+        <p class="mt-1 text-sm text-[#64748b]">
+          Review event access requests and moderate contributor media uploads across your events.
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2.5">
+        <select
+          aria-label="Filter by event"
+          [ngModel]="selectedEventId()"
+          (ngModelChange)="onEventFilterChange($event)"
+          class="cursor-pointer rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2 text-xs font-medium text-[#0f172a] outline-none focus:border-[#0f172a]"
+        >
+          <option value="">All Events</option>
+          @for (opt of eventFilterOptions(); track opt.id) {
+            <option [value]="opt.id">{{ opt.title }}</option>
+          }
+        </select>
+
+        <button
+          type="button"
+          (click)="loadAll()"
+          class="cursor-pointer rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2 text-xs font-semibold text-[#334155] hover:bg-[#f8fafc]"
+        >
+          Refresh
+        </button>
+      </div>
+    </div>
+
+    <!-- Summary Strip (5A) -->
+    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div class="rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-2xs">
+        <p class="text-xs font-medium text-[#64748b]">Total Pending</p>
+        <p class="mt-2 text-2xl font-bold text-[#0f172a]">{{ summary().totalPending }}</p>
+        <p class="mt-1 text-xs text-[#64748b]">Requires your review</p>
+      </div>
+
+      <div class="rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-2xs">
+        <p class="text-xs font-medium text-[#64748b]">Access Requests</p>
+        <p class="mt-2 text-2xl font-bold text-[#0f172a]">{{ filteredAccessFeed().length }}</p>
+        <p class="mt-1 text-xs text-[#64748b]">Waiting for entry approval</p>
+      </div>
+
+      <div class="rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-2xs">
+        <p class="text-xs font-medium text-[#64748b]">Media Uploads</p>
+        <p class="mt-2 text-2xl font-bold text-[#0f172a]">{{ totalPendingMediaCount() }}</p>
+        <p class="mt-1 text-xs text-[#64748b]">Across {{ filteredMediaGroups().length }} uploaders</p>
+      </div>
+
+      <div class="rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-2xs">
+        <p class="text-xs font-medium text-[#64748b]">Processed History</p>
+        <p class="mt-2 text-2xl font-bold text-[#0f172a]">{{ processedFeed().length }}</p>
+        <p class="mt-1 text-xs text-[#64748b]">Recent decisions recorded</p>
+      </div>
+    </div>
+
+    <!-- Primary Tabs -->
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#e2e8f0]">
+      <nav class="flex gap-1 overflow-x-auto" aria-label="Request categories">
+        <button
+          type="button"
+          (click)="activeTab.set('access')"
+          class="inline-flex cursor-pointer items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-medium transition"
+          [class.border-[#0f172a]]="activeTab() === 'access'"
+          [class.text-[#0f172a]]="activeTab() === 'access'"
+          [class.border-transparent]="activeTab() !== 'access'"
+          [class.text-[#64748b]]="activeTab() !== 'access'"
+        >
+          Access Requests
+          <span class="rounded-full bg-[#f8fafc] border border-[#e2e8f0] px-2 py-0.5 text-xs font-semibold text-[#0f172a]">
+            {{ filteredAccessFeed().length }}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          (click)="activeTab.set('media')"
+          class="inline-flex cursor-pointer items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-medium transition"
+          [class.border-[#0f172a]]="activeTab() === 'media'"
+          [class.text-[#0f172a]]="activeTab() === 'media'"
+          [class.border-transparent]="activeTab() !== 'media'"
+          [class.text-[#64748b]]="activeTab() !== 'media'"
+        >
+          Media Uploads
+          <span class="rounded-full bg-[#f8fafc] border border-[#e2e8f0] px-2 py-0.5 text-xs font-semibold text-[#0f172a]">
+            {{ totalPendingMediaCount() }}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          (click)="activeTab.set('processed')"
+          class="inline-flex cursor-pointer items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-medium transition"
+          [class.border-[#0f172a]]="activeTab() === 'processed'"
+          [class.text-[#0f172a]]="activeTab() === 'processed'"
+          [class.border-transparent]="activeTab() !== 'processed'"
+          [class.text-[#64748b]]="activeTab() !== 'processed'"
+        >
+          Processed History
+          <span class="rounded-full bg-[#f8fafc] border border-[#e2e8f0] px-2 py-0.5 text-xs font-semibold text-[#0f172a]">
+            {{ filteredProcessedFeed().length }}
+          </span>
+        </button>
+      </nav>
+    </div>
+
+    @if (loading()) {
+      <div class="space-y-3">
+        @for (s of [1, 2, 3]; track s) {
+          <div class="h-28 animate-pulse rounded-2xl bg-slate-200/80"></div>
+        }
+      </div>
+    } @else if (loadError()) {
+      <div class="rounded-2xl border border-rose-200 bg-white p-10 text-center">
+        <h2 class="text-base font-semibold text-[#0f172a]">Unable to load requests</h2>
+        <p class="mt-2 text-sm text-[#64748b]">{{ loadError() }}</p>
+        <button
+          type="button"
+          (click)="loadAll()"
+          class="mt-5 inline-flex cursor-pointer items-center rounded-xl bg-[#0f172a] px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition"
+        >
+          Retry
+        </button>
+      </div>
+    } @else if (activeTab() === 'access') {
+      <!-- 5A Access Requests Feed -->
+      @if (filteredAccessFeed().length === 0) {
+        <app-ui-empty-state
+          title="No Requests Right Now"
+          description="Pending access requests from prospective event guests will appear here."
+        >
+          <svg icon class="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M18 18.72a9.094 9.094 0 003.741-.479 3 3 0 00-4.682-2.72m.94 3.198l.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0112 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 016 18.719m12 0a5.971 5.971 0 00-.941-3.197m0 0A5.995 5.995 0 0012 12.75a5.995 5.995 0 00-5.058 2.772m0 0a3 3 0 00-4.681 2.72 8.986 8.986 0 003.74.477" />
+          </svg>
+        </app-ui-empty-state>
+      } @else {
+        <div class="space-y-3">
+          @for (req of filteredAccessFeed(); track req.requestId) {
+            <div class="rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-2xs">
+              <div class="flex flex-wrap items-start justify-between gap-4">
+                <div class="flex items-start gap-3">
+                  <app-user-avatar
+                    [name]="req.requesterName || req.requesterEmail || 'Requester'"
+                    [avatarUrl]="req.requesterAvatarUrl"
+                    size="md"
+                    tone="slate"
+                    [decorative]="true"
+                  />
+                  <div>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <p class="text-sm font-semibold text-[#0f172a]">
+                        {{ req.requesterName || 'Sangrah User' }}
+                      </p>
+                      @if (req.requesterUsername) {
+                        <span class="text-xs text-[#64748b]">&#64;{{ req.requesterUsername }}</span>
+                      }
+                    </div>
+                    <p class="mt-0.5 text-xs text-[#64748b]">
+                      Requested access to
+                      <a [routerLink]="['/events', req.eventId]" class="font-semibold text-[#0f172a] hover:underline">
+                        {{ req.eventTitle }}
+                      </a>
+                      &middot; {{ req.requestedAt | date:'medium' }}
+                    </p>
+                  </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    (click)="openApproveAccess(req.requestId)"
+                    [disabled]="busyKey() === req.requestId"
+                    class="cursor-pointer rounded-xl bg-[#0f172a] px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    Approve
+                  </button>
+                  <button
+                    type="button"
+                    (click)="openRejectAccess(req)"
+                    [disabled]="busyKey() === req.requestId"
+                    class="cursor-pointer rounded-xl border border-red-200 bg-white px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                  >
+                    Decline
+                  </button>
+                </div>
+              </div>
+
+              @if (req.message) {
+                <p class="mt-3 rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3.5 py-2.5 text-xs italic text-[#334155]">
+                  "{{ req.message }}"
+                </p>
+              }
+
+              @if (approvingAccessId() === req.requestId) {
+                <div class="mt-4 rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-4 space-y-3">
+                  <p class="text-xs font-semibold text-[#0f172a]">Choose Access Duration</p>
+                  <div class="flex flex-wrap gap-2">
+                    @for (preset of [
+                      { id: 'FOREVER', label: 'Forever' },
+                      { id: '7_DAYS', label: '7 Days' },
+                      { id: '30_DAYS', label: '30 Days' },
+                      { id: 'UNTIL_DATE', label: 'Custom Date' }
+                    ]; track preset.id) {
+                      <button
+                        type="button"
+                        (click)="accessDurationPreset.set($any(preset.id))"
+                        class="cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-medium transition"
+                        [class.border-[#0f172a]]="accessDurationPreset() === preset.id"
+                        [class.bg-[#0f172a]]="accessDurationPreset() === preset.id"
+                        [class.text-white]="accessDurationPreset() === preset.id"
+                        [class.border-[#e2e8f0]]="accessDurationPreset() !== preset.id"
+                        [class.bg-white]="accessDurationPreset() !== preset.id"
+                        [class.text-[#334155]]="accessDurationPreset() !== preset.id"
+                      >
+                        {{ preset.label }}
+                      </button>
+                    }
+                  </div>
+                  @if (accessDurationPreset() === 'UNTIL_DATE') {
+                    <input
+                      type="date"
+                      [ngModel]="accessCustomDate()"
+                      (ngModelChange)="accessCustomDate.set($event)"
+                      [attr.min]="minDateStr()"
+                      class="rounded-xl border border-[#e2e8f0] bg-white px-3 py-2 text-xs text-[#0f172a]"
+                    />
+                  }
+                  <div class="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      (click)="approvingAccessId.set(null)"
+                      class="cursor-pointer rounded-lg border border-[#e2e8f0] bg-white px-3 py-1.5 text-xs font-medium text-[#334155]"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      (click)="confirmApproveAccess(req)"
+                      [disabled]="busyKey() === req.requestId"
+                      class="cursor-pointer rounded-lg bg-[#0f172a] px-4 py-1.5 text-xs font-semibold text-white"
+                    >
+                      Confirm Access
+                    </button>
+                  </div>
+                </div>
+              }
+            </div>
+          }
+        </div>
+      }
+    } @else if (activeTab() === 'media') {
+      <!-- 5B/5C Media Upload Requests Grouped by Event & Uploader -->
+      @if (filteredMediaGroups().length === 0) {
+        <app-ui-empty-state
+          title="No Requests Right Now"
+          description="Submitted photos and videos waiting for moderation across your events will appear here."
+        >
+          <svg icon class="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909" />
+          </svg>
+        </app-ui-empty-state>
+      } @else {
+        <div class="space-y-5">
+          @for (group of filteredMediaGroups(); track group.eventId + '::' + group.uploaderUserId) {
+            <section class="overflow-hidden rounded-2xl border border-[#e2e8f0] bg-white shadow-2xs">
+              <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#e2e8f0] bg-[#f8fafc] px-5 py-4">
+                <div class="flex items-center gap-3">
+                  <app-user-avatar
+                    [name]="group.uploaderName || 'Contributor'"
+                    [avatarUrl]="group.uploaderAvatarUrl"
+                    size="md"
+                    tone="slate"
+                    [decorative]="true"
+                  />
+                  <div>
+                    <p class="text-sm font-semibold text-[#0f172a]">
+                      {{ group.uploaderName || 'Contributor' }}
+                      <span class="font-normal text-[#64748b]">
+                        uploaded {{ group.count }} items
+                        @if (group.count > group.items.length) {
+                          <span class="text-[#94a3b8]">(showing newest {{ group.items.length }})</span>
+                        }
+                        to
+                      </span>
+                      <a [routerLink]="['/events', group.eventId]" class="font-semibold text-[#0f172a] hover:underline">
+                        {{ group.eventTitle }}
+                      </a>
+                    </p>
+                  </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    (click)="toggleSelectAllGroup(group)"
+                    class="cursor-pointer rounded-xl border border-[#e2e8f0] bg-white px-3 py-1.5 text-xs font-medium text-[#334155] hover:bg-slate-50"
+                  >
+                    Select All
+                  </button>
+
+                  @if (selectedIdsForGroup(group).length > 0) {
+                    <button
+                      type="button"
+                      (click)="approveMediaBatch(group.eventId, selectedIdsForGroup(group))"
+                      [disabled]="busyKey() === 'batch:' + group.eventId"
+                      class="cursor-pointer rounded-xl bg-[#0f172a] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                    >
+                      Approve Selected ({{ selectedIdsForGroup(group).length }})
+                    </button>
+                    <button
+                      type="button"
+                      (click)="openRejectMediaModal(group.eventId, selectedIdsForGroup(group))"
+                      class="cursor-pointer rounded-xl border border-red-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                    >
+                      Reject Selected ({{ selectedIdsForGroup(group).length }})
+                    </button>
+                  } @else {
+                    <button
+                      type="button"
+                      (click)="toggleSelectAllGroup(group)"
+                      class="hidden"
+                    ></button>
+                  }
+                </div>
+              </div>
+
+              <div class="grid grid-cols-2 gap-3 p-5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
+                @for (item of group.items; track item.mediaId; let idx = $index) {
+                  <div
+                    #reqCard
+                    (click)="openReviewModal(group, idx)"
+                    class="group relative aspect-square cursor-pointer overflow-hidden rounded-xl border border-[#e2e8f0] bg-[#f8fafc]"
+                  >
+                    @if (!isVideo(item)) {
+                      <img
+                        [src]="getMediaUrl(group.eventId, item.mediaId)"
+                        [alt]="item.fileName"
+                        class="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                        loading="lazy"
+                      />
+                    } @else {
+                      <video
+                        #hv="hoverVideo"
+                        appHoverVideo
+                        [hoverContainer]="reqCard"
+                        [src]="getMediaUrl(group.eventId, item.mediaId) + '#t=0.1'"
+                        class="h-full w-full object-cover"
+                        muted
+                        playsinline
+                        preload="metadata"
+                      ></video>
+                      <span
+                        [class.opacity-0]="hv.isPlaying()"
+                        class="pointer-events-none absolute bottom-1.5 right-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white transition-opacity duration-200">
+                        Video
+                      </span>
+                    }
+
+                    <label
+                      (click)="$event.stopPropagation()"
+                      class="absolute left-2 top-2 flex cursor-pointer items-center rounded-md bg-white/95 p-1 shadow-xs"
+                    >
+                      <input
+                        type="checkbox"
+                        [checked]="isMediaSelected(group, item.mediaId)"
+                        (change)="toggleMediaSelected(group, item.mediaId)"
+                        class="h-3.5 w-3.5 accent-[#0f172a]"
+                      />
+                    </label>
+                  </div>
+                }
+              </div>
+            </section>
+          }
+        </div>
+      }
+    } @else {
+      <!-- Processed History -->
+      <div class="space-y-4">
+        <div class="flex flex-wrap gap-2">
+          @for (k of ['ALL', 'ACCESS', 'MEDIA']; track k) {
+            <button
+              type="button"
+              (click)="processedKindFilter.set($any(k))"
+              class="cursor-pointer rounded-xl px-3.5 py-1.5 text-xs font-semibold transition"
+              [class.bg-[#0f172a]]="processedKindFilter() === k"
+              [class.text-white]="processedKindFilter() === k"
+              [class.bg-white]="processedKindFilter() !== k"
+              [class.border]="processedKindFilter() !== k"
+              [class.border-[#e2e8f0]]="processedKindFilter() !== k"
+              [class.text-[#334155]]="processedKindFilter() !== k"
+            >
+              {{ k === 'ALL' ? 'All History' : k === 'ACCESS' ? 'Access Decisions' : 'Media Decisions' }}
+            </button>
+          }
+        </div>
+
+        @if (filteredProcessedFeed().length === 0) {
+          <app-ui-empty-state
+            title="No Requests Right Now"
+            description="Previously approved, rejected, or revoked requests will show up here."
+          >
+            <svg icon class="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+          </app-ui-empty-state>
+        } @else {
+          <div class="overflow-hidden rounded-2xl border border-[#e2e8f0] bg-white shadow-2xs divide-y divide-[#e2e8f0]">
+            @for (entry of filteredProcessedFeed(); track entry.id) {
+              <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+                <div>
+                  <p class="text-sm font-medium text-[#0f172a]">
+                    <span class="font-semibold">{{ entry.targetUserName || entry.fileName || 'Item' }}</span>
+                    &middot;
+                    <a [routerLink]="['/events', entry.eventId]" class="text-[#334155] hover:underline">{{ entry.eventTitle }}</a>
+                  </p>
+                  @if (entry.rejectionReason) {
+                    <p class="mt-0.5 text-xs text-red-700">Note: {{ entry.rejectionReason }}</p>
+                  }
+                </div>
+                <div class="flex items-center gap-3">
+                  <span
+                    class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+                    [class.bg-emerald-50]="entry.status === 'APPROVED'"
+                    [class.text-emerald-700]="entry.status === 'APPROVED'"
+                    [class.bg-red-50]="entry.status !== 'APPROVED'"
+                    [class.text-red-700]="entry.status !== 'APPROVED'"
+                  >
+                    {{ entry.status }}
+                  </span>
+                  <span class="text-xs text-[#64748b]">{{ entry.decidedAt | date:'medium' }}</span>
+                </div>
+              </div>
+            }
+          </div>
+        }
+      </div>
+    }
+  </div>
+
+  <!-- Reject Access Modal (Optional Reason) -->
+  @if (rejectingAccessTarget(); as target) {
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs" role="dialog" aria-modal="true">
+      <div class="w-full max-w-md rounded-2xl border border-[#e2e8f0] bg-white p-6 shadow-xl">
+        <h3 class="text-lg font-semibold text-[#0f172a]">Decline Access Request</h3>
+        <p class="mt-1 text-xs text-[#64748b]">Decline {{ target.requesterName || 'this user' }} from joining {{ target.eventTitle }}.</p>
+        <textarea
+          [ngModel]="accessRejectReason()"
+          (ngModelChange)="accessRejectReason.set($event)"
+          rows="3"
+          placeholder="Optional note..."
+          class="mt-4 w-full resize-none rounded-xl border border-[#e2e8f0] bg-white p-3 text-sm text-[#0f172a] outline-none focus:border-[#0f172a]"
+        ></textarea>
+        <div class="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            (click)="rejectingAccessTarget.set(null)"
+            class="cursor-pointer rounded-xl border border-[#e2e8f0] bg-white px-4 py-2 text-xs font-medium text-[#334155]"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            (click)="confirmRejectAccess()"
+            [disabled]="busyKey() === target.requestId"
+            class="cursor-pointer rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white"
+          >
+            Decline Request
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- Bulk Media Reject Modal (Optional Note ONLY for rejecting) -->
+  @if (rejectMediaModal(); as modal) {
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs" role="dialog" aria-modal="true">
+      <div class="w-full max-w-md rounded-2xl border border-[#e2e8f0] bg-white p-6 shadow-xl">
+        <h3 class="text-lg font-semibold text-[#0f172a]">Reject {{ modal.mediaIds.length }} Selected Item{{ modal.mediaIds.length === 1 ? '' : 's' }}</h3>
+        <p class="mt-1 text-xs text-[#64748b]">Optional reason (shown to uploader):</p>
+        <textarea
+          [ngModel]="mediaRejectReason()"
+          (ngModelChange)="mediaRejectReason.set($event)"
+          rows="3"
+          placeholder="Optional note..."
+          class="mt-4 w-full resize-none rounded-xl border border-[#e2e8f0] bg-white p-3 text-sm text-[#0f172a] outline-none focus:border-[#0f172a]"
+        ></textarea>
+        <div class="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            (click)="rejectMediaModal.set(null)"
+            class="cursor-pointer rounded-xl border border-[#e2e8f0] bg-white px-4 py-2 text-xs font-medium text-[#334155]"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            (click)="confirmRejectMediaModal()"
+            class="cursor-pointer rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white"
+          >
+            Reject Selected
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- 5D White Frosted Blur Media Review Modal -->
+  @if (activeReviewItem(); as current) {
+    <div class="fixed inset-0 z-50 flex flex-col bg-white/85 text-slate-900 backdrop-blur-xl" role="dialog" aria-modal="true">
+      <!-- Top Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 bg-white/75 px-5 py-3.5 backdrop-blur-md">
+        <div>
+          <p class="text-sm font-semibold text-slate-900">{{ current.item.fileName }}</p>
+          <p class="text-xs text-slate-500">
+            {{ current.uploaderName }} &middot; {{ current.eventTitle }} &middot; {{ reviewIndex() + 1 }} of {{ reviewItems().length }}
+          </p>
+        </div>
+        <button
+          type="button"
+          (click)="closeReviewModal()"
+          class="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-2xs hover:bg-slate-50 hover:text-slate-900"
+        >
+          Close (Esc)
+        </button>
+      </div>
+
+      <!-- Center Media Stage -->
+      <div class="relative flex flex-1 items-center justify-center overflow-hidden p-6">
+        <button
+          type="button"
+          (click)="prevReviewItem()"
+          [disabled]="reviewIndex() === 0"
+          aria-label="Previous item"
+          class="absolute left-4 z-10 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white/95 text-slate-800 shadow-sm hover:bg-white disabled:opacity-30"
+        >
+          &larr;
+        </button>
+
+        @if (!isVideo(current.item)) {
+          <img
+            [src]="getMediaUrl(current.eventId, current.item.mediaId)"
+            [alt]="current.item.fileName"
+            class="max-h-[68vh] max-w-full rounded-xl object-contain shadow-lg ring-1 ring-slate-200/70"
+          />
+        } @else {
+          <video
+            [src]="getMediaUrl(current.eventId, current.item.mediaId)"
+            controls
+            autoplay
+            class="max-h-[68vh] max-w-full rounded-xl shadow-lg ring-1 ring-slate-200/70"
+          ></video>
+        }
+
+        <button
+          type="button"
+          (click)="nextReviewItem()"
+          [disabled]="reviewIndex() >= reviewItems().length - 1"
+          aria-label="Next item"
+          class="absolute right-4 z-10 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white/95 text-slate-800 shadow-sm hover:bg-white disabled:opacity-30"
+        >
+          &rarr;
+        </button>
+      </div>
+
+      <!-- Bottom Review Controls (Optional note ONLY when rejecting) -->
+      <div class="border-t border-slate-200/80 bg-white/75 px-6 py-4 backdrop-blur-md">
+        @if (!reviewRejectMode()) {
+          <div class="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              (click)="approveActiveReviewItem()"
+              [disabled]="busyKey() === 'review:' + current.item.mediaId"
+              class="cursor-pointer rounded-xl bg-slate-900 px-6 py-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+            >
+              Approve Photo/Video
+            </button>
+            <button
+              type="button"
+              (click)="reviewRejectMode.set(true)"
+              class="cursor-pointer rounded-xl border border-red-200 bg-red-50 px-6 py-2.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+            >
+              Reject
+            </button>
+          </div>
+        } @else {
+          <div class="mx-auto flex max-w-xl flex-wrap items-center gap-2.5">
+            <input
+              type="text"
+              [ngModel]="reviewRejectReason()"
+              (ngModelChange)="reviewRejectReason.set($event)"
+              placeholder="Optional rejection reason..."
+              class="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-900 placeholder-slate-400 outline-none focus:border-slate-900"
+            />
+            <button
+              type="button"
+              (click)="reviewRejectMode.set(false)"
+              class="cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              (click)="rejectActiveReviewItem()"
+              [disabled]="busyKey() === 'review:' + current.item.mediaId"
+              class="cursor-pointer rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700"
+            >
+              Confirm Reject
+            </button>
+          </div>
+        }
+      </div>
+    </div>
+  }
+
+  <app-purge-window-notice-dialog
+    [open]="!!purgeNotice()"
+    [message]="purgeNotice()?.message || ''"
+    [resumesAt]="purgeNotice()?.resumesAt"
+    [allowPermanentDeleteNow]="false"
+    (closed)="purgeNotice.set(null)"
+  ></app-purge-window-notice-dialog>
+</app-layout>

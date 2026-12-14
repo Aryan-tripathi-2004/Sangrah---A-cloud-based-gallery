@@ -1,11 +1,16 @@
 package com.example.Event.api.dto.request;
 
+import com.example.Event.shared.enums.ActivityVisibility;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import io.swagger.v3.oas.annotations.media.Schema;
-import jakarta.validation.constraints.NotNull;
 
+@JsonIgnoreProperties(ignoreUnknown = true)
 @Schema(description = "Request to update event settings")
 public record EventSettingsRequest(
-        @NotNull(message = "moderationEnabled is required")
-        Boolean moderationEnabled
+        Boolean moderationEnabled,
+        ActivityVisibility activityVisibility
 ) {
+    public EventSettingsRequest(Boolean moderationEnabled) {
+        this(moderationEnabled, null);
+    }
 }

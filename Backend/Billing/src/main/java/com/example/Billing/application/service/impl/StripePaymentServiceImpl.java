@@ -141,7 +141,7 @@ public class StripePaymentServiceImpl implements IStripePaymentService {
             if (paymentRepository.findByStripePaymentIntentId(paymentIntentId).isEmpty()) {
                 PaymentDocument payment = PaymentDocument.builder()
                         .userId(invoice.getUserId())
-                        .invoiceId(invoice.getId())
+                        .invoiceId(invoice.getInvoiceId())
                         .amount(amount)
                         .status(PaymentStatus.FAILED)
                         .stripePaymentIntentId(paymentIntentId)
@@ -157,7 +157,7 @@ public class StripePaymentServiceImpl implements IStripePaymentService {
 
             invoiceNotificationService.sendPaymentFailedNotification(invoice, failureReason);
             eventPublisher.publishEvent(new PaymentFailedEvent(
-                    this, invoice.getId(), invoice.getUserId(), failureReason, 0));
+                    this, invoice.getInvoiceId(), invoice.getUserId(), failureReason, 0));
         } catch (StripeException e) {
             log.error("Error processing payment failure for {}", paymentIntentId, e);
             throw new BillingProcessingException("Stripe communication failed during payment failure sync.", e);
@@ -178,7 +178,8 @@ public class StripePaymentServiceImpl implements IStripePaymentService {
                 continue;
             }
             try {
-                Optional<InvoiceDocument> invoiceOpt = invoiceRepository.findById(payment.getInvoiceId());
+                Optional<InvoiceDocument> invoiceOpt = invoiceRepository.findByInvoiceId(payment.getInvoiceId())
+                        .or(() -> invoiceRepository.findById(payment.getInvoiceId()));
                 if (invoiceOpt.isEmpty()) {
                     continue;
                 }
@@ -193,10 +194,61 @@ public class StripePaymentServiceImpl implements IStripePaymentService {
                     continue;
                 }
 
-                createPaymentIntent(payment.getUserId(), invoice.getInvoiceId(), amount);
+                UserBillingSettingsDocument settings = settingsRepository.findByUserId(payment.getUserId())
+                        .orElse(null);
+                String customerId = settings != null ? settings.getStripeCustomerId() : null;
+                String paymentMethodId = resolveDefaultPaymentMethodId(settings);
+
+                if (customerId == null || customerId.isBlank() || paymentMethodId == null) {
+                    log.warn("Skipping off-session retry for payment {} (invoice {}): no saved Stripe customer or default payment method",
+                            payment.getId(), invoice.getInvoiceId());
+                    payment.setRetryCount(retries + 1);
+                    payment.setFailureReason("No saved payment method available for automatic retry");
+                    payment.setNextRetryDate(Instant.now().plus(Duration.ofHours(paymentRetryIntervalHours)));
+                    paymentRepository.save(payment);
+                    continue;
+                }
+
+                PaymentIntent intent = stripeGateway.createOffSessionPaymentIntent(
+                        amount,
+                        customerId,
+                        paymentMethodId,
+                        invoice.getInvoiceId(),
+                        Map.of(
+                                "invoiceId", invoice.getInvoiceId(),
+                                "userId", payment.getUserId(),
+                                "retryAttempt", String.valueOf(retries + 1)
+                        ));
+                invoice.setPaymentIntentId(intent.getId());
+                invoice.setUpdatedAt(Instant.now());
+                invoiceRepository.save(invoice);
+
                 payment.setRetryCount(retries + 1);
+                if ("succeeded".equalsIgnoreCase(intent.getStatus())) {
+                    payment.setStatus(PaymentStatus.SUCCESS);
+                    payment.setStripePaymentIntentId(intent.getId());
+                    payment.setStripeChargeId(intent.getLatestCharge());
+                    payment.setFailureReason(null);
+                    payment.setTransactionDate(Instant.now());
+                    paymentRepository.save(payment);
+                    recordSuccessfulPayment(invoice, intent, intent.getId());
+                } else {
+                    payment.setNextRetryDate(Instant.now().plus(Duration.ofHours(paymentRetryIntervalHours)));
+                    paymentRepository.save(payment);
+                }
+            } catch (StripeException e) {
+                log.warn("Off-session retry failed for payment {}: {}", payment.getId(), e.getMessage());
+                payment.setRetryCount(retries + 1);
+                payment.setFailureReason(e.getMessage());
                 payment.setNextRetryDate(Instant.now().plus(Duration.ofHours(paymentRetryIntervalHours)));
                 paymentRepository.save(payment);
+                invoiceRepository.findByInvoiceId(payment.getInvoiceId())
+                        .or(() -> invoiceRepository.findById(payment.getInvoiceId()))
+                        .ifPresent(inv -> {
+                            invoiceNotificationService.sendPaymentFailedNotification(inv, e.getMessage());
+                            eventPublisher.publishEvent(new PaymentFailedEvent(
+                                    this, inv.getInvoiceId(), payment.getUserId(), e.getMessage(), retries + 1));
+                        });
             } catch (Exception e) {
                 log.error("Error retrying payment {}: {}", payment.getId(), e.getMessage(), e);
             }
@@ -289,7 +341,8 @@ public class StripePaymentServiceImpl implements IStripePaymentService {
     }
 
     private void recordSuccessfulPayment(InvoiceDocument invoice, PaymentIntent intent, String paymentIntentId) {
-        if (invoice.getStatus() != InvoiceStatus.PAID) {
+        boolean wasAlreadyPaid = invoice.getStatus() == InvoiceStatus.PAID;
+        if (!wasAlreadyPaid) {
             invoice.setStatus(InvoiceStatus.PAID);
             invoice.setPaidDate(Instant.now());
             invoice.setUpdatedAt(Instant.now());
@@ -297,10 +350,11 @@ public class StripePaymentServiceImpl implements IStripePaymentService {
         }
 
         BigDecimal amount = resolveIntentOrInvoiceAmount(intent, invoice);
+        boolean paymentRecordedNow = false;
         if (paymentRepository.findByStripePaymentIntentId(paymentIntentId).isEmpty()) {
             PaymentDocument payment = PaymentDocument.builder()
                     .userId(invoice.getUserId())
-                    .invoiceId(invoice.getId())
+                    .invoiceId(invoice.getInvoiceId())
                     .amount(amount)
                     .status(PaymentStatus.SUCCESS)
                     .stripePaymentIntentId(paymentIntentId)
@@ -309,10 +363,25 @@ public class StripePaymentServiceImpl implements IStripePaymentService {
                     .createdAt(Instant.now())
                     .build();
             paymentRepository.save(payment);
+            paymentRecordedNow = true;
         }
 
-        eventPublisher.publishEvent(new InvoicePaidEvent(
-                this, invoice.getInvoiceId(), invoice.getUserId(), amount));
+        if (!wasAlreadyPaid || paymentRecordedNow) {
+            eventPublisher.publishEvent(new InvoicePaidEvent(
+                    this, invoice.getInvoiceId(), invoice.getUserId(), amount));
+        }
+    }
+
+    private String resolveDefaultPaymentMethodId(UserBillingSettingsDocument settings) {
+        if (settings == null || settings.getPaymentMethods() == null || settings.getPaymentMethods().isEmpty()) {
+            return null;
+        }
+        return settings.getPaymentMethods().stream()
+                .filter(pm -> pm != null && pm.getStripePaymentMethodId() != null && !pm.getStripePaymentMethodId().isBlank())
+                .sorted((a, b) -> Boolean.compare(Boolean.TRUE.equals(b.getIsDefault()), Boolean.TRUE.equals(a.getIsDefault())))
+                .map(UserBillingSettingsDocument.SavedPaymentMethod::getStripePaymentMethodId)
+                .findFirst()
+                .orElse(null);
     }
 
     private BigDecimal resolveIntentOrInvoiceAmount(PaymentIntent intent, InvoiceDocument invoice) {

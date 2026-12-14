@@ -1,6 +1,7 @@
 package com.example.Email.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PostConstruct;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -17,10 +18,12 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Rejects direct external requests to internal and protected Email dispatch endpoints
@@ -34,8 +37,14 @@ public class InternalServiceAuthFilter extends OncePerRequestFilter {
 
     private final ObjectMapper objectMapper;
 
+    private static final Set<String> KNOWN_WEAK_SECRETS = Set.of(
+            "sangrah_internal_service_secret_change_in_prod",
+            "your-internal-service-secret-change-in-production"
+    );
+
     private static final List<String> PUBLIC_PATH_PREFIXES = List.of(
-            "/actuator",
+            "/actuator/health",
+            "/actuator/info",
             "/swagger-ui",
             "/v3/api-docs",
             "/api-docs",
@@ -47,15 +56,29 @@ public class InternalServiceAuthFilter extends OncePerRequestFilter {
     @Value("${internal.service.header:X-Internal-Service-Token}")
     private String internalTokenHeader;
 
-    @Value("${internal.service.secret:sangrah_internal_service_secret_change_in_prod}")
+    @Value("${internal.service.secret:}")
     private String internalServiceSecret;
+
+    @Value("${app.security.strict-secrets:true}")
+    private boolean strictSecrets = true;
+
+    @PostConstruct
+    void validateSecretConfiguration() {
+        if (!strictSecrets) {
+            return;
+        }
+        if (internalServiceSecret == null || internalServiceSecret.isBlank()
+                || KNOWN_WEAK_SECRETS.contains(internalServiceSecret.trim())) {
+            throw new IllegalStateException("INTERNAL_SERVICE_SECRET must be set to a strong non-default secret in strict mode.");
+        }
+    }
 
     @Override
     protected void doFilterInternal(
             @NonNull HttpServletRequest request,
             @NonNull HttpServletResponse response,
             @NonNull FilterChain filterChain) throws ServletException, IOException {
-        String path = request.getRequestURI();
+        String path = canonicalizePath(request.getRequestURI());
         boolean isInternalPath = path != null && (path.startsWith("/internal/") || path.contains("/internal/") || path.endsWith("/internal"));
         boolean validToken = hasValidToken(request.getHeader(internalTokenHeader));
 
@@ -76,6 +99,19 @@ public class InternalServiceAuthFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    private String canonicalizePath(String rawUri) {
+        if (rawUri == null || rawUri.isBlank()) {
+            return "";
+        }
+        String withoutMatrix = rawUri.replaceAll(";[^/]*", "");
+        try {
+            String normalized = URI.create(withoutMatrix).normalize().getPath();
+            return normalized != null ? normalized : withoutMatrix;
+        } catch (IllegalArgumentException ex) {
+            return withoutMatrix;
+        }
     }
 
     private boolean isPublicPath(String path) {

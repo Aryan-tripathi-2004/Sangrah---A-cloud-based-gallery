@@ -1,17 +1,29 @@
-import { Component, OnInit, inject, ChangeDetectionStrategy, DestroyRef, input, output, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  HostListener,
+  OnInit,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { EventApiService } from '../../../core/api/services/event-api.service';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AccessStatusResponse, Event } from '../../../core/api/models/api.models';
+import { EventApiService } from '../../../core/api/services/event-api.service';
+import { extractErrorMessage } from '../../../core/errors/api-error.model';
+import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
+import { UiToastService } from '../../../shared/ui/toast.service';
 
 @Component({
   selector: 'app-event-access-request',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, ConfirmDialogComponent],
   templateUrl: './event-access-request.component.html',
-  styles: []
 })
 export class EventAccessRequestComponent implements OnInit {
   readonly eventId = input.required<string>();
@@ -23,204 +35,161 @@ export class EventAccessRequestComponent implements OnInit {
   readonly requestWithdrawn = output<void>();
 
   private readonly api = inject(EventApiService);
+  private readonly toast = inject(UiToastService);
   private readonly destroyRef = inject(DestroyRef);
 
-  readonly showRequestButtonSignal = signal(false);
-  get showRequestButton(): boolean { return this.showRequestButtonSignal(); }
-  set showRequestButton(v: boolean) { this.showRequestButtonSignal.set(v); }
+  readonly showRequestButton = signal(false);
+  readonly shouldShowComponent = signal(false);
+  readonly showRequestForm = signal(false);
+  readonly showReRequestForm = signal(false);
+  readonly confirmWithdrawOpen = signal(false);
 
-  readonly shouldShowComponentSignal = signal(false);
-  get shouldShowComponent(): boolean { return this.shouldShowComponentSignal(); }
-  set shouldShowComponent(v: boolean) { this.shouldShowComponentSignal.set(v); }
-
-  readonly showRequestFormSignal = signal(false);
-  get showRequestForm(): boolean { return this.showRequestFormSignal(); }
-  set showRequestForm(v: boolean) { this.showRequestFormSignal.set(v); }
-
-  readonly showReRequestFormSignal = signal(false);
-  get showReRequestForm(): boolean { return this.showReRequestFormSignal(); }
-  set showReRequestForm(v: boolean) { this.showReRequestFormSignal.set(v); }
-
-  readonly requestMessageSignal = signal('');
-  get requestMessage(): string { return this.requestMessageSignal(); }
-  set requestMessage(v: string) { this.requestMessageSignal.set(v); }
-
-  readonly reRequestMessageSignal = signal('');
-  get reRequestMessage(): string { return this.reRequestMessageSignal(); }
-  set reRequestMessage(v: string) { this.reRequestMessageSignal.set(v); }
-
-  readonly isSubmittingSignal = signal(false);
-  get isSubmitting(): boolean { return this.isSubmittingSignal(); }
-  set isSubmitting(v: boolean) { this.isSubmittingSignal.set(v); }
-
-  readonly requestStatusSignal = signal('none');
-  get requestStatus(): string { return this.requestStatusSignal(); }
-  set requestStatus(v: string) { this.requestStatusSignal.set(v); }
-
-  readonly errorMessageSignal = signal('');
-  get errorMessage(): string { return this.errorMessageSignal(); }
-  set errorMessage(v: string) { this.errorMessageSignal.set(v); }
-
-  readonly requestCreatedAtSignal = signal<Date | null>(null);
-  get requestCreatedAt(): Date | null { return this.requestCreatedAtSignal(); }
-  set requestCreatedAt(v: Date | null) { this.requestCreatedAtSignal.set(v); }
-
-  readonly expiresAtSignal = signal<string | null>(null);
-  get expiresAt(): string | null { return this.expiresAtSignal(); }
-  set expiresAt(v: string | null) { this.expiresAtSignal.set(v); }
-
-  readonly rejectionReasonSignal = signal('');
-  get rejectionReason(): string { return this.rejectionReasonSignal(); }
-  set rejectionReason(v: string) { this.rejectionReasonSignal.set(v); }
-
-  readonly revokedAtSignal = signal<string | null>(null);
-  get revokedAt(): string | null { return this.revokedAtSignal(); }
-  set revokedAt(v: string | null) { this.revokedAtSignal.set(v); }
-
-  ngOnInit() {
-    this.showRequestForm = false;
-    this.showReRequestForm = false;
-    this.requestMessage = '';
-    this.reRequestMessage = '';
-    this.isSubmitting = false;
-    this.requestStatus = 'none';
-    this.requestCreatedAt = null;
-    this.expiresAt = null;
-    this.rejectionReason = '';
-    this.revokedAt = null;
-    this.errorMessage = '';
-
-    this.checkAccessStatus();
-  }
+  readonly requestMessage = signal('');
+  readonly reRequestMessage = signal('');
+  readonly isSubmitting = signal(false);
+  readonly requestStatus = signal('none');
+  readonly errorMessage = signal('');
+  readonly requestCreatedAt = signal<Date | null>(null);
+  readonly expiresAt = signal<string | null>(null);
+  readonly rejectionReason = signal('');
+  readonly revokedAt = signal<string | null>(null);
 
   get isModalMode(): boolean {
     return this.hideButton() || this.autoOpen();
   }
 
-  openRequestForm() {
-    this.requestMessage = 'Hey Owner..!! I want to access your event.';
-    this.showRequestForm = true;
-  }
-
-  closeForm() {
-    this.showRequestForm = false;
-    this.showReRequestForm = false;
-    if (this.hideButton()) {
-      try { this.requestWithdrawn.emit(); } catch {}
+  @HostListener('document:keydown.escape', ['$event'])
+  onEscape(ev: globalThis.Event): void {
+    if (this.showRequestForm() || this.showReRequestForm()) {
+      ev.preventDefault();
+      this.closeForm();
     }
   }
 
-  checkAccessStatus() {
+  ngOnInit(): void {
+    this.checkAccessStatus();
+  }
+
+  openRequestForm(): void {
+    this.requestMessage.set('');
+    this.showRequestForm.set(true);
+  }
+
+  closeForm(): void {
+    this.showRequestForm.set(false);
+    this.showReRequestForm.set(false);
+    if (this.hideButton()) {
+      this.requestWithdrawn.emit();
+    }
+  }
+
+  checkAccessStatus(): void {
     const id = this.eventId();
     if (!id) return;
 
-    this.api.getAccessStatus(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (status: AccessStatusResponse) => {
-        console.log('📋 Access status:', status);
+    this.api
+      .getAccessStatus(id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (status: AccessStatusResponse) => {
+          const rawStatus = (status.status || 'none').toString().toLowerCase();
+          this.requestStatus.set(rawStatus);
+          this.showRequestButton.set(status.showRequestButton === true || status.showRequestButton === 'true');
+          this.shouldShowComponent.set(true);
+          this.errorMessage.set('');
 
-        const rawStatus = (status.status || 'none').toString().toLowerCase();
-        this.requestStatus = rawStatus;
-        this.showRequestButton = status.showRequestButton === true || status.showRequestButton === 'true';
-        this.shouldShowComponent = true;
+          this.requestCreatedAt.set(status.createdAt ? new Date(status.createdAt) : null);
+          this.expiresAt.set(status.expiresAt || null);
+          this.rejectionReason.set(status.rejectionReason || '');
+          this.revokedAt.set(status.revokedAt || null);
 
-        if (status.createdAt) {
-          this.requestCreatedAt = new Date(status.createdAt);
-        }
-        if (status.expiresAt) {
-          this.expiresAt = status.expiresAt;
-        }
-        if (status.rejectionReason) {
-          this.rejectionReason = status.rejectionReason;
-        }
-        if (status.revokedAt) {
-          this.revokedAt = status.revokedAt;
-        }
-
-        if (this.isModalMode && this.requestStatus !== 'pending' && this.requestStatus !== 'approved') {
-          this.showRequestForm = true;
-        }
-
-        if (this.autoOpen() && this.requestStatus === 'none' && this.showRequestButton) {
-          this.openRequestForm();
-        }
-      },
-      error: (err) => {
-        if (err?.status === 404) {
-          console.log('ℹ️ No access requests yet - user can request access');
-          this.errorMessage = '';
-          this.requestStatus = 'none';
-          this.showRequestButton = true;
-          this.shouldShowComponent = true;
-          this.showRequestForm = this.isModalMode;
-          if (this.autoOpen()) {
+          if (this.isModalMode && rawStatus !== 'pending' && rawStatus !== 'approved') {
+            this.showRequestForm.set(true);
+          }
+          if (this.autoOpen() && rawStatus === 'none' && this.showRequestButton()) {
             this.openRequestForm();
           }
-        } else {
-          console.error('❌ Failed to check access status:', err);
-          this.errorMessage = 'Unable to verify access status. Please try again later.';
-          this.requestStatus = 'error';
-          this.showRequestButton = false;
-          this.shouldShowComponent = false;
-          this.showRequestForm = false;
-          this.showReRequestForm = false;
-        }
-      }
-    });
+        },
+        error: (err) => {
+          if (err?.status === 404) {
+            this.errorMessage.set('');
+            this.requestStatus.set('none');
+            this.showRequestButton.set(true);
+            this.shouldShowComponent.set(true);
+            this.showRequestForm.set(this.isModalMode);
+            if (this.autoOpen()) {
+              this.openRequestForm();
+            }
+          } else {
+            this.errorMessage.set('Unable to verify access status. Please try again.');
+            this.requestStatus.set('error');
+            this.showRequestButton.set(false);
+            this.shouldShowComponent.set(false);
+            this.showRequestForm.set(false);
+            this.showReRequestForm.set(false);
+          }
+        },
+      });
   }
 
-  submitRequest() {
-    this.isSubmitting = true;
+  submitRequest(): void {
+    this.isSubmitting.set(true);
     const id = this.eventId();
-    const request$ = ['expired', 'revoked', 'rejected'].includes(this.requestStatus)
-      ? this.api.reRequestAccess(id, this.requestMessage || undefined)
-      : this.api.requestEventAccess(id, this.requestMessage || undefined);
+    const msg = this.requestMessage().trim() || undefined;
+    const request$ = ['expired', 'revoked', 'rejected'].includes(this.requestStatus())
+      ? this.api.reRequestAccess(id, msg)
+      : this.api.requestEventAccess(id, msg);
 
     request$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
-        this.requestStatus = 'pending';
-        this.requestCreatedAt = new Date();
-        this.showRequestForm = false;
-        this.showReRequestForm = false;
-        this.requestMessage = '';
-        this.reRequestMessage = '';
-        this.isSubmitting = false;
-        console.log('✅ Access request sent successfully');
-        try { this.requestSubmitted.emit(); } catch {}
+        this.requestStatus.set('pending');
+        this.requestCreatedAt.set(new Date());
+        this.showRequestForm.set(false);
+        this.showReRequestForm.set(false);
+        this.requestMessage.set('');
+        this.isSubmitting.set(false);
+        this.toast.success('Access request sent to the event owner.');
+        this.requestSubmitted.emit();
       },
       error: (err) => {
-        this.isSubmitting = false;
-        console.error('❌ Failed to send access request:', err);
-        alert('Error: ' + (err.error?.error || 'Failed to submit access request'));
-      }
+        this.isSubmitting.set(false);
+        this.toast.error(extractErrorMessage(err, 'Failed to submit access request.'));
+      },
     });
   }
 
-  submitReRequest() {
-    this.isSubmitting = true;
+  submitReRequest(): void {
+    this.isSubmitting.set(true);
     const id = this.eventId();
-    this.api.reRequestAccess(id, this.reRequestMessage || undefined).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => {
-        this.requestStatus = 'pending';
-        this.showReRequestForm = false;
-        this.reRequestMessage = '';
-        this.isSubmitting = false;
-        console.log('✅ Access re-request sent successfully');
-        try { this.requestSubmitted.emit(); } catch {}
-      },
-      error: (err) => {
-        this.isSubmitting = false;
-        console.error('❌ Failed to re-request access:', err);
-        alert('Error: ' + (err.error?.error || 'Failed to submit re-request'));
-      }
-    });
+    const msg = this.reRequestMessage().trim() || undefined;
+
+    this.api
+      .reRequestAccess(id, msg)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.requestStatus.set('pending');
+          this.showReRequestForm.set(false);
+          this.reRequestMessage.set('');
+          this.isSubmitting.set(false);
+          this.toast.success('Access request resent to the event owner.');
+          this.requestSubmitted.emit();
+        },
+        error: (err) => {
+          this.isSubmitting.set(false);
+          this.toast.error(extractErrorMessage(err, 'Failed to resend access request.'));
+        },
+      });
   }
 
-  withdrawRequest() {
-    if (confirm('Are you sure you want to withdraw your request?')) {
-      this.isSubmitting = true;
-      this.requestStatus = 'none';
-      this.isSubmitting = false;
-      try { this.requestWithdrawn.emit(); } catch {}
-    }
+  promptWithdraw(): void {
+    this.confirmWithdrawOpen.set(true);
+  }
+
+  confirmWithdraw(): void {
+    this.confirmWithdrawOpen.set(false);
+    this.requestStatus.set('none');
+    this.toast.info('Access request withdrawn.');
+    this.requestWithdrawn.emit();
   }
 }

@@ -4,6 +4,7 @@ import com.example.Gallery.api.annotation.CurrentUserId;
 import com.example.Gallery.api.dto.response.MediaItemResponse;
 import com.example.Gallery.api.dto.response.TimelineResponse;
 import com.example.Gallery.application.service.interfaces.ITimelineService;
+import com.example.Gallery.shared.enums.MediaType;
 import com.example.Gallery.shared.enums.TimelineGroupType;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -31,9 +32,12 @@ public class GalleryTimelineController {
             @CurrentUserId String userId,
             @RequestParam(defaultValue = "DAILY") TimelineGroupType groupBy,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size) {
-        log.info("Timeline request from user: {} grouping by: {}, page: {}, size: {}", userId, groupBy, page, size);
-        return ResponseEntity.ok(timelineService.getTimeline(userId, groupBy, page, size));
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(required = false) MediaType type,
+            @RequestParam(required = false) Boolean favoritesOnly) {
+        log.info("Timeline request from user: {} grouping by: {}, page: {}, size: {}, type: {}, fav: {}",
+                userId, groupBy, page, size, type, favoritesOnly);
+        return ResponseEntity.ok(timelineService.getTimeline(userId, groupBy, page, size, type, favoritesOnly));
     }
 
     @GetMapping("/items")
@@ -43,8 +47,10 @@ public class GalleryTimelineController {
             @RequestParam TimelineGroupType groupBy,
             @RequestParam String groupDate,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "50") int size) {
+            @RequestParam(defaultValue = "50") int size,
+            @RequestParam(required = false) MediaType type,
+            @RequestParam(required = false) Boolean favoritesOnly) {
         log.info("Timeline group items request from user: {} for date: {}, page: {}, size: {}", userId, groupDate, page, size);
-        return ResponseEntity.ok(timelineService.getGroupItems(userId, groupBy, groupDate, page, size));
+        return ResponseEntity.ok(timelineService.getGroupItems(userId, groupBy, groupDate, page, size, type, favoritesOnly));
     }
 }

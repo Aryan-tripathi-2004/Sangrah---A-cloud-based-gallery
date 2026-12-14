@@ -19,6 +19,8 @@ public interface GalleryMediaMapper {
 
     @Mapping(target = "id", source = "id")
     @Mapping(target = "visibilityStatus", source = "visibility")
+    @Mapping(target = "isFavorite", expression = "java(Boolean.TRUE.equals(document.getIsFavorite()))")
+    @Mapping(target = "tags", expression = "java(document.getTags() != null ? document.getTags() : java.util.List.of())")
     MediaItemResponse toMediaItemResponse(GalleryMediaDocument document);
 
     default LocalDateTime map(Instant instant) {

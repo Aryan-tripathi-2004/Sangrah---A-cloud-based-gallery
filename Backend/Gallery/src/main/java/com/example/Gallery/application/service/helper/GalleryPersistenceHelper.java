@@ -10,6 +10,7 @@ import com.example.Gallery.shared.enums.MediaType;
 import com.example.Gallery.shared.enums.Visibility;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -17,6 +18,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Transactional persistence boundary helper for Gallery media operations.
@@ -36,6 +38,21 @@ public class GalleryPersistenceHelper {
             MediaServiceUploadResponse mediaResponse,
             MediaType type) {
         Instant now = Instant.now();
+
+        Optional<GalleryMediaDocument> existingOpt = mediaRepository.findByIdAndUserId(mediaResponse.id(), userId);
+        if (existingOpt.isPresent()) {
+            GalleryMediaDocument existing = existingOpt.get();
+            if (existing.getDeletedAt() != null) {
+                existing.setDeletedAt(null);
+                existing.setUpdatedAt(now);
+                GalleryMediaDocument restored = mediaRepository.save(existing);
+                log.info("Restored soft-deleted gallery metadata on deduplicated upload: {}", restored.getId());
+                return galleryMediaMapper.toMediaItemResponse(restored);
+            }
+            log.info("Deduplicated upload matched existing active gallery metadata: {}", existing.getId());
+            return galleryMediaMapper.toMediaItemResponse(existing);
+        }
+
         Map<String, Object> metadata = new HashMap<>();
         metadata.put("filename", file.getOriginalFilename());
         metadata.put("contentType", file.getContentType());
@@ -63,9 +80,21 @@ public class GalleryPersistenceHelper {
                 .metadata(metadata)
                 .build();
 
-        GalleryMediaDocument savedGalleryMedia = mediaRepository.save(galleryMedia);
-        log.info("Gallery metadata saved: {}", savedGalleryMedia.getId());
-        return galleryMediaMapper.toMediaItemResponse(savedGalleryMedia);
+        try {
+            GalleryMediaDocument savedGalleryMedia = mediaRepository.save(galleryMedia);
+            log.info("Gallery metadata saved: {}", savedGalleryMedia.getId());
+            return galleryMediaMapper.toMediaItemResponse(savedGalleryMedia);
+        } catch (DuplicateKeyException ex) {
+            GalleryMediaDocument raced = mediaRepository.findByIdAndUserId(mediaResponse.id(), userId)
+                    .orElseThrow(() -> ex);
+            if (raced.getDeletedAt() != null) {
+                raced.setDeletedAt(null);
+                raced.setUpdatedAt(now);
+                raced = mediaRepository.save(raced);
+            }
+            log.info("Recovered concurrent deduplicated gallery metadata: {}", raced.getId());
+            return galleryMediaMapper.toMediaItemResponse(raced);
+        }
     }
 
     @Transactional

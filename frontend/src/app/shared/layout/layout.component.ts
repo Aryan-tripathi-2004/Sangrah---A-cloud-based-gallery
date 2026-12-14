@@ -28,28 +28,32 @@ export class LayoutComponent implements OnInit {
   private readonly notificationService = inject(NotificationService);
 
   readonly variant = input<'default' | 'billing'>('default');
-  readonly showFooter = input<boolean | undefined>(undefined);
-  readonly shouldShowFooter = computed(() => this.showFooter() ?? this.variant() !== 'billing');
+  readonly showFooter = input<boolean>(false);
+  readonly fullBleed = input<boolean>(false);
+  readonly shouldShowFooter = computed(() => this.showFooter());
   readonly notificationPanel = viewChild(NotificationPanelComponent);
 
   readonly isAuthenticated$ = this.authService.isAuthenticated$;
   readonly isAuthenticated = this.authService.isAuthenticated;
+  readonly isFullWidthChrome = computed(() => this.variant() === 'billing' || this.isAuthenticated());
   readonly currentUser = this.authService.currentUser;
   readonly unreadCount = this.notificationService.unreadCount;
   readonly showNotifications = signal<boolean>(false);
   readonly mobileMenuOpen = signal<boolean>(false);
 
   private readonly publicNavLinks: readonly NavbarLink[] = [
-    { label: 'Login', route: '/login', exact: true },
-    { label: 'Sign Up', route: '/signup', exact: true },
+    { label: 'Home', route: '/', exact: true },
+    { label: 'About', route: '/about', exact: true },
+    { label: 'Sign In', route: '/login', exact: true },
+    { label: 'Get Started', route: '/signup', exact: true },
   ];
 
+  // Dashboard removed per requirements; post-login primary navigation
   private readonly authNavLinks: readonly NavbarLink[] = [
-    { label: 'Dashboard', route: '/dashboard', exact: true },
-    { label: 'Events', route: '/event', exact: false },
+    { label: 'Events', route: '/events', exact: false },
     { label: 'Gallery', route: '/gallery', exact: false },
     { label: 'Billing', route: '/billing', exact: false },
-    { label: 'Requests', route: '/pending-requests', exact: false },
+    { label: 'Requests', route: '/requests', exact: false },
     { label: 'About', route: '/about', exact: false },
   ];
 
@@ -65,34 +69,15 @@ export class LayoutComponent implements OnInit {
   readonly navLinkClassesFn = (isActive: boolean, mobile = false): string =>
     this.navLinkClasses(isActive, mobile);
 
-  /**
-   * Computes mutually exclusive nav link classes so Tailwind CSS v4 color utilities
-   * never override `text-white` with `text-zinc-600` on active routes.
-   */
   navLinkClasses(isActive: boolean, mobile = false): string {
     const base = mobile
-      ? 'block px-3 py-2 rounded-md text-sm font-medium transition'
-      : 'px-3.5 py-1.5 rounded-md text-sm font-medium transition whitespace-nowrap';
-
-    if (this.variant() === 'billing') {
-      if (isActive) {
-        return mobile
-          ? `${base} bg-zinc-900 text-white`
-          : `${base} bg-zinc-900 text-white shadow-xs`;
-      }
-      return mobile
-        ? `${base} text-zinc-700 hover:text-zinc-900 hover:bg-zinc-100`
-        : `${base} text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100`;
-    }
+      ? 'block px-3 py-2 rounded-lg text-sm font-medium transition'
+      : 'px-3.5 py-1.5 rounded-lg text-sm font-medium transition whitespace-nowrap';
 
     if (isActive) {
-      return mobile
-        ? `${base} bg-slate-700 text-white`
-        : `${base} bg-slate-700 text-white shadow-xs`;
+      return `${base} bg-slate-900 text-white shadow-2xs`;
     }
-    return mobile
-      ? `${base} text-slate-200 hover:text-white hover:bg-slate-800`
-      : `${base} text-slate-200 hover:text-white hover:bg-slate-800`;
+    return `${base} text-slate-600 hover:text-slate-900 hover:bg-slate-100`;
   }
 
   ngOnInit(): void {

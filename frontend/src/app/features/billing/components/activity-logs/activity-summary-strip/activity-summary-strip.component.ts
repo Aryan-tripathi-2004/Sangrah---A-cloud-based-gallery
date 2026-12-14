@@ -1,216 +1,79 @@
-import { Component, ChangeDetectionStrategy, computed, input, output } from '@angular/core';
+import { Component, ChangeDetectionStrategy, computed, input } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivityLogResponse } from '../../../../../core/api/services/billing-api.service';
-import { formatBytes } from '../../../utils/billing-format.utils';
+import { formatBytes, formatSignedBytes } from '../../../utils/billing-format.utils';
 
-export type ActivityFilterPill =
-  | 'ALL'
-  | 'UPLOADS'
-  | 'DELETIONS'
-  | 'GALLERY'
-  | 'EVENTS'
-  | 'EVENT_COVERS'
-  | 'PROFILE_PICTURES';
+export type ActivityFilterPill = 'ALL';
 
-interface PillOption {
-  readonly id: ActivityFilterPill;
-  readonly label: string;
-}
+type SummaryCardKind = 'uploads' | 'deletions' | 'storage' | 'actions';
 
 interface SummaryCardItem {
   readonly key: string;
-  readonly icon: string;
-  readonly iconClasses: string;
+  readonly kind: SummaryCardKind;
   readonly label: string;
   readonly value: string;
-  readonly sublabel?: string;
-  readonly colSpanTwo: boolean;
+  readonly sublabel: string;
+  readonly badgeLabel: string;
+  readonly toneClass: string;
 }
-
-const PILL_OPTIONS: readonly PillOption[] = [
-  { id: 'ALL', label: 'All Activities' },
-  { id: 'UPLOADS', label: 'Uploads' },
-  { id: 'DELETIONS', label: 'Deletions' },
-  { id: 'GALLERY', label: 'Gallery' },
-  { id: 'EVENTS', label: 'Events' },
-  { id: 'EVENT_COVERS', label: 'Event Covers' },
-  { id: 'PROFILE_PICTURES', label: 'Profile Pictures' },
-];
 
 @Component({
   selector: 'app-activity-summary-strip',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'block' },
   imports: [CommonModule],
   templateUrl: './activity-summary-strip.component.html',
 })
 export class ActivitySummaryStripComponent {
-  readonly selectedPill = input.required<ActivityFilterPill>();
   readonly summary = input<ActivityLogResponse['summary'] | null>(null);
-  readonly pillChange = output<ActivityFilterPill>();
-
-  readonly pills = PILL_OPTIONS;
 
   readonly summaryCards = computed<readonly SummaryCardItem[]>(() => {
     const s = this.summary();
-    if (!s) {
-      return [];
-    }
-    const pill = this.selectedPill();
-    switch (pill) {
-      case 'UPLOADS':
-        return [
-          {
-            key: 'total-uploads',
-            icon: '↑',
-            iconClasses: 'bg-emerald-50 text-emerald-600',
-            label: 'Total Uploads',
-            value: `${(s.totalUploadsCount ?? 0).toLocaleString()} Files`,
-            colSpanTwo: true,
-          },
-          {
-            key: 'total-upload-size',
-            icon: '💾',
-            iconClasses: 'bg-zinc-100 text-zinc-700',
-            label: 'Total Upload Size',
-            value: formatBytes(s.totalUploadsBytes),
-            colSpanTwo: true,
-          },
-        ];
-      case 'DELETIONS':
-        return [
-          {
-            key: 'total-deletions',
-            icon: '🗑',
-            iconClasses: 'bg-rose-50 text-rose-600',
-            label: 'Total Deletions',
-            value: `${(s.totalDeletionsCount ?? 0).toLocaleString()} Files`,
-            colSpanTwo: true,
-          },
-          {
-            key: 'freed-space',
-            icon: '♻️',
-            iconClasses: 'bg-zinc-100 text-zinc-700',
-            label: 'Freed Storage Space',
-            value: formatBytes(s.totalDeletionsFreedBytes),
-            colSpanTwo: true,
-          },
-        ];
-      case 'GALLERY':
-        return [
-          {
-            key: 'gallery-files',
-            icon: '🖼',
-            iconClasses: 'bg-zinc-100 text-zinc-700',
-            label: 'Gallery Files',
-            value: `${(s.galleryFilesCount ?? 0).toLocaleString()} Files`,
-            colSpanTwo: true,
-          },
-          {
-            key: 'gallery-storage',
-            icon: '📦',
-            iconClasses: 'bg-zinc-100 text-zinc-700',
-            label: 'Total Gallery Storage',
-            value: formatBytes(s.galleryFilesBytes),
-            colSpanTwo: true,
-          },
-        ];
-      case 'EVENTS':
-        return [
-          {
-            key: 'events-activity',
-            icon: '📅',
-            iconClasses: 'bg-blue-50 text-blue-700',
-            label: 'Events Activity',
-            value: `${(s.eventsActivitiesCount ?? 0).toLocaleString()} Actions`,
-            colSpanTwo: true,
-          },
-          {
-            key: 'events-storage',
-            icon: '📦',
-            iconClasses: 'bg-zinc-100 text-zinc-700',
-            label: 'Total Events Storage',
-            value: formatBytes(s.eventsTotalBytes),
-            colSpanTwo: true,
-          },
-        ];
-      case 'EVENT_COVERS':
-        return [
-          {
-            key: 'cover-actions',
-            icon: '🖼️',
-            iconClasses: 'bg-purple-50 text-purple-700',
-            label: 'Event Cover Actions',
-            value: `${(s.coverActivitiesCount ?? 0).toLocaleString()} Actions`,
-            colSpanTwo: true,
-          },
-          {
-            key: 'cover-volume',
-            icon: '📦',
-            iconClasses: 'bg-zinc-100 text-zinc-700',
-            label: 'Event Covers Volume',
-            value: formatBytes(s.coverActivitiesBytes ?? 0),
-            colSpanTwo: true,
-          },
-        ];
-      case 'PROFILE_PICTURES':
-        return [
-          {
-            key: 'profile-pictures',
-            icon: '👤',
-            iconClasses: 'bg-amber-50 text-amber-700',
-            label: 'Profile Pictures',
-            value: `${(s.profilePicturesCount ?? 0).toLocaleString()} Files`,
-            colSpanTwo: true,
-          },
-          {
-            key: 'avatar-storage',
-            icon: '📦',
-            iconClasses: 'bg-zinc-100 text-zinc-700',
-            label: 'Total Avatar Storage',
-            value: formatBytes(s.profilePicturesBytes),
-            colSpanTwo: true,
-          },
-        ];
-      default:
-        return [
-          {
-            key: 'all-uploads',
-            icon: '↑',
-            iconClasses: 'bg-emerald-50 text-emerald-600',
-            label: 'Uploads',
-            value: formatBytes(s.totalUploadsBytes),
-            sublabel: `(${s.totalUploadsCount} files)`,
-            colSpanTwo: false,
-          },
-          {
-            key: 'all-deletions',
-            icon: '🗑',
-            iconClasses: 'bg-rose-50 text-rose-600',
-            label: 'Deletions',
-            value: formatBytes(s.totalDeletionsFreedBytes),
-            sublabel: `(${s.totalDeletionsCount} files)`,
-            colSpanTwo: false,
-          },
-          {
-            key: 'all-gallery',
-            icon: '🖼',
-            iconClasses: 'bg-zinc-100 text-zinc-700',
-            label: 'Gallery',
-            value: formatBytes(s.galleryFilesBytes),
-            sublabel: `(${s.galleryFilesCount} files)`,
-            colSpanTwo: false,
-          },
-          {
-            key: 'all-events',
-            icon: '📅',
-            iconClasses: 'bg-blue-50 text-blue-700',
-            label: 'Events',
-            value: formatBytes(s.eventsTotalBytes),
-            sublabel: `(${s.eventsActivitiesCount} events)`,
-            colSpanTwo: false,
-          },
-        ];
-    }
+    if (!s) return [];
+
+    const netBytes = s.storageChangeBytes ?? ((s.totalUploadsBytes ?? 0) - (s.totalDeletionsFreedBytes ?? 0));
+    const totalActions =
+      s.totalActionsCount ??
+      ((s.totalUploadsCount ?? 0) + (s.totalDeletionsCount ?? 0) + (s.coverActivitiesCount ?? 0));
+
+    return [
+      {
+        key: 'total-uploads',
+        kind: 'uploads',
+        label: 'Total Uploads',
+        value: (s.totalUploadsCount ?? 0).toLocaleString(),
+        sublabel: `${formatBytes(s.totalUploadsBytes)} added`,
+        badgeLabel: 'Added',
+        toneClass: 'text-emerald-700 bg-emerald-50 border-emerald-200',
+      },
+      {
+        key: 'total-deletions',
+        kind: 'deletions',
+        label: 'Total Deletions',
+        value: (s.totalDeletionsCount ?? 0).toLocaleString(),
+        sublabel: `${formatBytes(s.totalDeletionsFreedBytes)} freed`,
+        badgeLabel: 'Freed',
+        toneClass: 'text-red-700 bg-red-50 border-red-200',
+      },
+      {
+        key: 'storage-change',
+        kind: 'storage',
+        label: 'Storage Change',
+        value: formatSignedBytes(netBytes),
+        sublabel: 'Net delta in period',
+        badgeLabel: 'Live',
+        toneClass: 'text-[#0f172a] bg-[#f8fafc] border-[#e2e8f0]',
+      },
+      {
+        key: 'total-actions',
+        kind: 'actions',
+        label: 'Total Actions',
+        value: totalActions.toLocaleString(),
+        sublabel: 'Recorded audit actions',
+        badgeLabel: 'Live',
+        toneClass: 'text-[#0f172a] bg-[#f8fafc] border-[#e2e8f0]',
+      },
+    ];
   });
 }

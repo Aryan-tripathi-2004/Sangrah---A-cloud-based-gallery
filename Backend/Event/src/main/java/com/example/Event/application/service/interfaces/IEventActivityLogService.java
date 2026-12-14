@@ -14,5 +14,9 @@ public interface IEventActivityLogService {
     Page<EventActivityLogResponse> getActivityLogs(
             String ownerUserId, String eventId, Instant startDate, Instant endDate, Pageable pageable);
 
+    Page<EventActivityLogResponse> getEventActivities(String eventId, Integer page, Integer size);
+
+    Page<EventActivityLogResponse> getEventActivities(String eventId, Pageable pageable);
+
     List<EventActivityLogResponse> getEventActivities(String eventId);
 }

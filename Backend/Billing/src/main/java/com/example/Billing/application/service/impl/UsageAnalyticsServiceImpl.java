@@ -13,6 +13,7 @@ import com.example.Billing.shared.enums.MediaType;
 import com.example.Billing.shared.exception.UpstreamServiceException;
 import com.example.Billing.shared.util.AsyncCompletionUtils;
 import com.example.Billing.shared.util.PaginationUtils;
+import com.example.Billing.shared.util.PeriodLedgerFilter;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.domain.Page;
@@ -85,7 +86,7 @@ public class UsageAnalyticsServiceImpl implements IUsageAnalyticsService {
         long totalImagesBytes = 0L;
         for (StorageUsageLedgerDTO doc : userLedgers) {
             long size = doc.sizeBytes() != null ? doc.sizeBytes() : 0L;
-            if (doc.isActive()) {
+            if (PeriodLedgerFilter.isActiveAsOfPeriodEnd(doc, currentPeriod.startDate(), currentPeriod.effectiveEndDate())) {
                 if (doc.mediaType() == MediaType.VIDEO) {
                     totalVideosBytes += size;
                 } else {
@@ -149,10 +150,10 @@ public class UsageAnalyticsServiceImpl implements IUsageAnalyticsService {
         long deletionsBytes = 0L;
         for (StorageUsageLedgerDTO doc : entries) {
             long size = doc.sizeBytes() != null ? doc.sizeBytes() : 0L;
-            if (doc.startAt() != null && !doc.startAt().isBefore(start) && !doc.startAt().isAfter(end)) {
+            if (PeriodLedgerFilter.isUploadedInPeriod(doc, start, end)) {
                 uploadsBytes += size;
             }
-            if (doc.endAt() != null && !doc.endAt().isBefore(start) && !doc.endAt().isAfter(end)) {
+            if (PeriodLedgerFilter.isWithinPeriod(doc.endAt(), start, end)) {
                 deletionsBytes += size;
             }
         }
@@ -170,7 +171,7 @@ public class UsageAnalyticsServiceImpl implements IUsageAnalyticsService {
 
     private List<StorageUsageLedgerDTO> fetchUserLedger(String userId, Instant start, Instant end) {
         try {
-            List<StorageUsageLedgerDTO> list = mediaServiceClient.getAllUserStorageLedger(userId, start, end);
+            List<StorageUsageLedgerDTO> list = mediaServiceClient.getAllUserStorageLedger(userId, start, end, true);
             return list != null ? list : Collections.emptyList();
         } catch (Exception e) {
             log.error("Failed to fetch storage usage ledger from MediaService for user: {}", userId, e);
@@ -180,7 +181,7 @@ public class UsageAnalyticsServiceImpl implements IUsageAnalyticsService {
 
     private List<StorageUsageLedgerDTO> fetchPreviousLedgerSafely(String userId, Instant start, Instant end) {
         try {
-            List<StorageUsageLedgerDTO> list = mediaServiceClient.getAllUserStorageLedger(userId, start, end);
+            List<StorageUsageLedgerDTO> list = mediaServiceClient.getAllUserStorageLedger(userId, start, end, true);
             return list != null ? list : Collections.emptyList();
         } catch (Exception e) {
             log.warn("Unable to retrieve previous comparison period ledger for user {}: {}", userId, e.getMessage());

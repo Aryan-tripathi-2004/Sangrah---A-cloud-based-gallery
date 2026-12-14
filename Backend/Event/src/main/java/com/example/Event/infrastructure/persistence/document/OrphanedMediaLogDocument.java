@@ -35,6 +35,9 @@ public class OrphanedMediaLogDocument {
     private OrphanedMediaStatus status = OrphanedMediaStatus.PENDING;
 
     @Builder.Default
+    private boolean permanent = false;
+
+    @Builder.Default
     private int retryCount = 0;
 
     private Instant lastAttemptAt;

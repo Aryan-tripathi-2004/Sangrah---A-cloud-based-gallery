@@ -47,9 +47,17 @@ export class ConfirmDialogComponent implements OnDestroy {
           this.cleanupFallback = installDialogClosedByFallback(dialog);
         }
         if (shouldOpen && !dialog.open) {
-          dialog.showModal();
+          if (typeof dialog.showModal === 'function') {
+            dialog.showModal();
+          } else {
+            dialog.setAttribute('open', '');
+          }
         } else if (!shouldOpen && dialog.open) {
-          dialog.close('dismiss');
+          if (typeof dialog.close === 'function') {
+            dialog.close('dismiss');
+          } else {
+            dialog.removeAttribute('open');
+          }
         }
       });
     });

@@ -104,6 +104,8 @@ public class StorageUsageLedgerDocument {
 
     private List<String> customTags;
 
+    private String batchId;
+
     private String sourceService;
 
     private Instant createdAt;

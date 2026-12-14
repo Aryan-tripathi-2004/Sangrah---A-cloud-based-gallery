@@ -1,27 +1,51 @@
-import { Component, OnDestroy, OnInit, inject, ChangeDetectionStrategy, DestroyRef, signal, computed, NgZone } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  OnInit,
+  PLATFORM_ID,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
+import { CommonModule, isPlatformBrowser } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { of } from 'rxjs';
-import { switchMap, catchError } from 'rxjs/operators';
+import { catchError, switchMap } from 'rxjs/operators';
+import {
+  Event,
+  EventActivityItem,
+  UpdateEventPayload,
+} from '../../core/api/models/api.models';
 import { EventApiService } from '../../core/api/services/event-api.service';
 import { AuthService } from '../../core/auth/auth.service';
-import { Event } from '../../core/api/models/api.models';
-import { EventService } from './event.service';
-import { EventPermissionsService, EventPermissions, DEFAULT_EVENT_PERMISSIONS } from './event-permissions.service';
 import { extractErrorMessage } from '../../core/errors/api-error.model';
-
+import { PurgeWindowInfo, isNightlyPurgeWindowError } from '../../core/errors/purge-window.util';
+import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog/confirm-dialog.component';
 import { LayoutComponent } from '../../shared/layout/layout.component';
-import { EventMediaUploadComponent } from './components/event-media-upload.component';
-import { EventMediaApprovalComponent } from './components/event-media-approval.component';
-import { EventTimelineComponent } from './components/event-timeline.component';
+import { PurgeWindowNoticeDialogComponent } from '../../shared/ui/purge-window-notice-dialog.component';
+import { QrCodeModalComponent } from '../../shared/ui/qr-code-modal.component';
+import { ShareModalComponent } from '../../shared/ui/share-modal.component';
+import { UiToastService } from '../../shared/ui/toast.service';
+import { UiEmptyStateComponent } from '../../shared/ui/ui-empty-state.component';
+import { UploadModalComponent } from '../../shared/ui/upload-modal.component';
 import { EventAccessRequestComponent } from './components/event-access-request.component';
 import { EventAccessRequestsComponent } from './components/event-access-requests.component';
+import { EventActivityTimelineComponent } from './components/event-activity-timeline.component';
 import { EventCollaboratorsComponent } from './components/event-collaborators.component';
-import { EditEventModalComponent } from '../../shared/components/edit-event-modal.component';
-import { DeleteEventModalComponent } from '../../shared/components/delete-event-modal.component';
-import { SuccessModalComponent } from '../../shared/components/success-modal.component';
-import { ErrorModalComponent } from '../../shared/components/error-modal.component';
+import { EventMediaApprovalComponent } from './components/event-media-approval.component';
+import { EventTimelineComponent } from './components/event-timeline.component';
+import {
+  DEFAULT_EVENT_PERMISSIONS,
+  EventPermissions,
+  EventPermissionsService,
+} from './event-permissions.service';
+import { EventService } from './event.service';
+
+export type EventWorkspaceTab = 'media' | 'people' | 'requests' | 'activity';
+export type EventSettingsTab = 'general' | 'collaborators' | 'share' | 'details';
 
 @Component({
   selector: 'app-event-detail',
@@ -29,38 +53,42 @@ import { ErrorModalComponent } from '../../shared/components/error-modal.compone
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     CommonModule,
+    FormsModule,
     RouterLink,
     LayoutComponent,
-    EventMediaUploadComponent,
-    EventMediaApprovalComponent,
     EventTimelineComponent,
-    EventAccessRequestComponent,
-    EventAccessRequestsComponent,
+    EventActivityTimelineComponent,
     EventCollaboratorsComponent,
-    EditEventModalComponent,
-    DeleteEventModalComponent,
-    SuccessModalComponent,
-    ErrorModalComponent,
+    EventMediaApprovalComponent,
+    EventAccessRequestsComponent,
+    EventAccessRequestComponent,
+    UploadModalComponent,
+    ShareModalComponent,
+    QrCodeModalComponent,
+    ConfirmDialogComponent,
+    PurgeWindowNoticeDialogComponent,
+    UiEmptyStateComponent,
   ],
   templateUrl: './event-detail.component.html',
 })
-export class EventDetailComponent implements OnInit, OnDestroy {
+export class EventDetailComponent implements OnInit {
   private readonly api = inject(EventApiService);
-  private readonly destroyRef = inject(DestroyRef);
-  private readonly route = inject(ActivatedRoute);
-  private readonly router = inject(Router);
-  private readonly authService = inject(AuthService);
   private readonly eventService = inject(EventService);
   private readonly permissionsService = inject(EventPermissionsService);
-  private readonly ngZone = inject(NgZone);
+  private readonly authService = inject(AuthService);
+  private readonly toast = inject(UiToastService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
-  event = signal<Event | null>(null);
-  eventId = signal<string>('');
-  isLoading = signal<boolean>(true);
-  requiresApproval = signal<boolean>(false);
-  currentTab = signal<string>('timeline');
+  readonly eventId = signal<string>('');
+  readonly event = signal<Event | null>(null);
+  readonly isLoading = signal<boolean>(true);
+  readonly requiresApproval = signal<boolean>(false);
+  readonly errorState = signal<'none' | 'private-denied' | 'not-found' | 'error'>('none');
+  readonly errorMessage = signal<string>('');
 
-  // Permissions state managed by EventPermissionsService
   readonly permissions = signal<EventPermissions>(DEFAULT_EVENT_PERMISSIONS);
   readonly isEventOwner = computed(() => this.permissions().isEventOwner);
   readonly isCollaborator = computed(() => this.permissions().isCollaborator);
@@ -71,272 +99,354 @@ export class EventDetailComponent implements OnInit, OnDestroy {
   readonly canReviewAccessRequests = computed(() => this.permissions().canReviewAccessRequests);
   readonly canEditEventDetails = computed(() => this.permissions().canEditEventDetails);
 
-  pendingAccessCount = signal<number>(0);
+  readonly settingsMode = signal<boolean>(false);
+  readonly currentTab = signal<EventWorkspaceTab>('media');
+  readonly pendingSubTab = signal<'media' | 'access'>('media');
+  readonly settingsTab = signal<EventSettingsTab>('general');
 
-  showEditModal = signal<boolean>(false);
-  showDeleteModal = signal<boolean>(false);
-  showSuccessModal = signal<boolean>(false);
-  showErrorModal = signal<boolean>(false);
+  readonly uploadModalOpen = signal<boolean>(false);
+  readonly shareModalOpen = signal<boolean>(false);
+  readonly qrModalOpen = signal<boolean>(false);
+  readonly confirmDeleteOpen = signal<boolean>(false);
+  readonly confirmPermanentDeleteOpen = signal<boolean>(false);
+  readonly purgeNotice = signal<PurgeWindowInfo | null>(null);
 
-  successTitle = signal<string>('');
-  successMessage = signal<string>('');
-  successCountdownSeconds = signal<number | null>(null);
-  successContext = signal<'edit' | 'delete' | null>(null);
+  // Activity tab state
+  readonly activities = signal<EventActivityItem[]>([]);
+  readonly activityLoading = signal<boolean>(false);
+  readonly activityForbidden = signal<boolean>(false);
 
-  errorTitle = signal<string>('Action failed');
-  errorMessage = signal<string>('');
-  lastFailedAction = signal<'save' | 'delete' | null>(null);
+  // Event settings form state
+  readonly editTitle = signal<string>('');
+  readonly editDescription = signal<string>('');
+  readonly editDate = signal<string>('');
+  readonly editVisibility = signal<'PUBLIC' | 'PROTECTED' | 'PRIVATE'>('PROTECTED');
+  readonly editModerationEnabled = signal<boolean>(true);
+  readonly editActivityVisibility = signal<'OWNER_ONLY' | 'OWNER_AND_COLLABORATORS' | 'EVERYONE_WITH_ACCESS'>('OWNER_AND_COLLABORATORS');
+  readonly editCoverFile = signal<File | null>(null);
+  readonly editCoverPreview = signal<string | null>(null);
+  readonly coverLoadError = signal<boolean>(false);
+  readonly savingSettings = signal<boolean>(false);
+  readonly deletingEvent = signal<boolean>(false);
 
-  isDeletingEvent = signal<boolean>(false);
-  private deleteCountdownTimer: ReturnType<typeof setInterval> | null = null;
+  readonly pendingAccessCount = signal<number>(0);
+  readonly pendingMediaCount = this.eventService.pendingCount;
+  readonly approvedMediaCount = this.eventService.approvedCount;
+  readonly totalPendingBadge = computed(() => this.pendingAccessCount() + this.pendingMediaCount());
+  readonly collaboratorCount = computed(() => this.event()?.collaborators?.length ?? 0);
 
-  collaboratorCount = computed(() => this.event()?.collaborators?.length ?? 0);
-  mediaCount = computed(() => this.eventService.totalEventMediaCount());
+  readonly canUploadToEvent = computed(() =>
+    this.permissionsService.canUploadMediaToEvent(this.event(), this.permissions(), this.requiresApproval())
+  );
 
-  currentCoverImageUrl = computed(() => {
-    const e = this.event();
-    return e?.coverImageId ? this.api.getMediaFileUrl(e.coverImageId) : null;
+  readonly canManageSettings = computed(() => this.isEventOwner() || this.canEditEventDetails());
+  readonly canSeeRequestsTab = computed(
+    () => this.isEventOwner() || this.canReviewMedia() || this.canReviewAccessRequests()
+  );
+
+  readonly shareUrl = computed(() => {
+    const id = this.eventId();
+    if (this.isBrowser) {
+      return `${window.location.origin}/events/${id}`;
+    }
+    return `/events/${id}`;
   });
 
-  constructor() {
-    this.destroyRef.onDestroy(() => {
-      this.clearDeleteCountdown();
-    });
-  }
-
   ngOnInit(): void {
-    this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
-      const id = params.get('id');
-      if (id) {
+    this.route.paramMap
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((params) => {
+        const id = params.get('id') || '';
+        if (!id) return;
         this.eventId.set(id);
+        const querySettings = this.route.snapshot.queryParamMap.get('settings') === 'true';
+        const queryTab = this.route.snapshot.queryParamMap.get('tab') as EventWorkspaceTab | null;
+        if (querySettings) {
+          this.settingsMode.set(true);
+        } else if (queryTab && ['media', 'people', 'requests', 'activity'].includes(queryTab)) {
+          this.currentTab.set(queryTab);
+        }
         this.loadEvent(id);
-      }
-    });
+      });
   }
 
-  ngOnDestroy(): void {
-    this.clearDeleteCountdown();
-  }
-
-  getCoverImageUrl(mediaId: string): string {
+  getCoverUrl(mediaId?: string): string | null {
+    if (!mediaId) return null;
     return this.api.getMediaFileUrl(mediaId);
   }
 
-  loadEvent(eventId: string): void {
+  loadEvent(id = this.eventId()): void {
+    if (!id) return;
     this.isLoading.set(true);
+    this.coverLoadError.set(false);
+    this.errorState.set('none');
+    this.errorMessage.set('');
 
-    this.api.getEventById(eventId)
+    this.api
+      .getEventById(id)
       .pipe(
-        switchMap((event: Event) => {
-          this.event.set(event);
-          this.requiresApproval.set(event.requiresApproval === true);
-          this.pendingAccessCount.set((event as any).pendingRequestsCount ?? 0);
-
-          return this.authService.getCurrentUserId().pipe(
+        switchMap((ev: Event) =>
+          this.authService.getCurrentUserId().pipe(
             catchError(() => of('')),
-            switchMap((currentUserId: string) => {
-              const perms = currentUserId
-                ? this.permissionsService.computePermissions(event, currentUserId)
-                : DEFAULT_EVENT_PERMISSIONS;
+            switchMap((uid: string) => {
+              const normalized: Event = {
+                ...ev,
+                id: ev.id || ev.eventId || id,
+                visibility: (ev.visibility || 'PUBLIC').toUpperCase(),
+              };
+              const perms = uid ? this.permissionsService.computePermissions(normalized, uid) : DEFAULT_EVENT_PERMISSIONS;
               this.permissions.set(perms);
 
+              if (normalized.visibility === 'PRIVATE' && !perms.isEventOwner && !perms.isCollaborator) {
+                this.event.set(null);
+                this.errorState.set('private-denied');
+                return of([]);
+              }
+
+              this.event.set(normalized);
+              this.requiresApproval.set(
+                normalized.requiresApproval === true && !perms.isEventOwner && !perms.isCollaborator
+              );
+              this.pendingAccessCount.set(normalized.pendingRequestsCount ?? 0);
+              this.syncSettingsForm(normalized);
+
               if (!this.requiresApproval()) {
-                const view = this.currentTab() === 'timeline' ? 'timeline' : undefined;
-                return this.eventService.loadEventMedia(eventId, 0, 50, false, view);
+                return this.eventService.loadEventMedia(normalized.id, 0, 50, false, 'timeline').pipe(
+                  catchError(() => of([]))
+                );
               }
               return of([]);
             })
-          );
-        }),
+          )
+        ),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
-        next: () => this.isLoading.set(false),
-        error: () => this.isLoading.set(false),
+        next: () => {
+          this.isLoading.set(false);
+          if (this.currentTab() === 'activity' && !this.requiresApproval() && this.errorState() === 'none') {
+            this.loadActivity();
+          }
+        },
+        error: (err) => {
+          this.isLoading.set(false);
+          if (err?.status === 403) {
+            this.errorState.set('private-denied');
+          } else if (err?.status === 404) {
+            this.errorState.set('not-found');
+          } else {
+            this.errorState.set('error');
+            this.errorMessage.set(extractErrorMessage(err, 'Unable to load event details.'));
+          }
+        },
       });
   }
 
-  loadEventMedia(eventId: string): void {
-    const view = this.currentTab() === 'timeline' ? 'timeline' : undefined;
-    this.eventService.loadEventMedia(eventId, 0, 50, false, view)
+  private syncSettingsForm(ev: Event): void {
+    this.editTitle.set(ev.title || '');
+    this.editDescription.set(ev.description || '');
+    this.editDate.set(ev.eventDate ? String(ev.eventDate).slice(0, 10) : '');
+    const vis = (ev.visibility || 'PROTECTED').toUpperCase();
+    this.editVisibility.set(vis === 'PUBLIC' || vis === 'PRIVATE' ? vis : 'PROTECTED');
+    this.editModerationEnabled.set(Boolean(ev.moderationEnabled));
+    const act = (ev.activityVisibility || 'OWNER_AND_COLLABORATORS').toUpperCase();
+    this.editActivityVisibility.set(
+      act === 'OWNER_ONLY' || act === 'EVERYONE_WITH_ACCESS' ? act : 'OWNER_AND_COLLABORATORS'
+    );
+  }
+
+  switchTab(tab: EventWorkspaceTab): void {
+    this.settingsMode.set(false);
+    this.currentTab.set(tab);
+    if (tab === 'activity') {
+      this.loadActivity();
+    } else if (tab === 'media' && this.eventService.currentMediaView() !== 'timeline') {
+      this.eventService.loadEventMedia(this.eventId(), 0, 50, false, 'timeline').subscribe();
+    }
+  }
+
+  openSettings(tab: EventSettingsTab = 'general'): void {
+    if (!this.canManageSettings()) return;
+    const ev = this.event();
+    if (ev) this.syncSettingsForm(ev);
+    this.settingsTab.set(tab);
+    this.settingsMode.set(true);
+  }
+
+  closeSettings(): void {
+    this.settingsMode.set(false);
+  }
+
+  navigateToEvents(): void {
+    this.router.navigate(['/events']);
+  }
+
+  loadActivity(): void {
+    const id = this.eventId();
+    if (!id) return;
+    this.activityLoading.set(true);
+    this.activityForbidden.set(false);
+
+    this.api
+      .getEventActivity(id, 0, 40)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: () => this.isLoading.set(false),
-        error: () => this.isLoading.set(false),
+        next: (res) => {
+          const list = Array.isArray(res) ? res : (res.content ?? []);
+          this.activities.set(list);
+          this.activityLoading.set(false);
+        },
+        error: (err) => {
+          this.activityLoading.set(false);
+          if (err?.status === 403) {
+            this.activityForbidden.set(true);
+            this.activities.set([]);
+          } else {
+            this.toast.error(extractErrorMessage(err, 'Unable to load event activity.'));
+          }
+        },
       });
   }
 
-  switchTab(tab: string): void {
-    if (this.currentTab() === tab) return;
-    this.currentTab.set(tab);
-    if (tab === 'timeline') {
-      const id = this.eventId();
-      if (id && this.eventService.currentMediaView() !== 'timeline') {
-        this.loadEventMedia(id);
-      }
-    }
-  }
-
-  onUploadComplete(): void {
-    this.loadEventMedia(this.eventId());
-  }
-
-  onMediaUpdated(): void {
-    this.loadEventMedia(this.eventId());
-  }
-
-  openEditEventModal(): void {
-    this.showEditModal.set(true);
-    this.showDeleteModal.set(false);
-    this.showErrorModal.set(false);
-    this.showSuccessModal.set(false);
-  }
-
-  closeEditModal(): void {
-    this.showEditModal.set(false);
-  }
-
-  onEventSaved(updatedEvent: Event): void {
-    const ev = this.event();
-    this.event.set({
-      ...ev,
-      ...updatedEvent,
-    });
-    this.showEditModal.set(false);
-    this.showErrorModal.set(false);
-    this.showSuccessModal.set(true);
-    this.successContext.set('edit');
-    this.successTitle.set('Event updated');
-    this.successMessage.set('The event details were saved successfully.');
-    this.successCountdownSeconds.set(null);
-    this.loadEvent(this.eventId());
-  }
-
-  onEventSaveError(errorMsg: string): void {
-    this.showEditModal.set(true);
-    this.showError('Unable to save changes', `Failed to update event: ${errorMsg}`, 'save');
-  }
-
-  openDeleteModal(): void {
-    if (!this.isEventOwner() || !this.event()) {
+  onCoverSelected(ev: globalThis.Event): void {
+    const input = ev.target as HTMLInputElement;
+    if (!input.files || input.files.length === 0) return;
+    const file = input.files[0];
+    if (!file.type.startsWith('image/')) {
+      this.toast.warning('Please select an image file for the cover photo.');
       return;
     }
-    this.showDeleteModal.set(true);
-    this.showErrorModal.set(false);
-    this.showSuccessModal.set(false);
-  }
-
-  closeDeleteModal(): void {
-    if (this.isDeletingEvent()) {
-      return;
+    this.editCoverFile.set(file);
+    if (this.isBrowser) {
+      const prev = this.editCoverPreview();
+      if (prev) URL.revokeObjectURL(prev);
+      this.editCoverPreview.set(URL.createObjectURL(file));
     }
-    this.showDeleteModal.set(false);
   }
 
-  confirmDeleteEvent(): void {
+  saveSettings(): void {
     const id = this.eventId();
-    if (!id || !this.isEventOwner() || this.isDeletingEvent()) {
+    const title = this.editTitle().trim();
+    if (!id || !title) {
+      this.toast.warning('Event name cannot be empty.');
       return;
     }
 
-    this.isDeletingEvent.set(true);
+    this.savingSettings.set(true);
+    const desc = this.editDescription().trim();
+    const dateVal = this.editDate().trim();
 
-    this.api.deleteEvent(id)
+    const payload: UpdateEventPayload = {
+      title,
+      description: desc ? desc : null,
+      eventDate: dateVal ? dateVal : null,
+      visibility: this.editVisibility(),
+      moderationEnabled: this.editModerationEnabled(),
+      activityVisibility: this.editActivityVisibility(),
+    };
+
+    this.api
+      .updateEvent(id, payload, this.editCoverFile() || undefined)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
-          this.isDeletingEvent.set(false);
-          this.showDeleteModal.set(false);
-          this.showErrorModal.set(false);
-          this.showSuccessModal.set(true);
-          this.successContext.set('delete');
-          this.successTitle.set('Event deleted');
-          this.successMessage.set('The event has been deleted. You will be redirected to the events list.');
-          this.successCountdownSeconds.set(3);
-
-          this.startDeleteCountdown();
+          this.savingSettings.set(false);
+          this.editCoverFile.set(null);
+          this.toast.success('Event settings saved.');
+          this.loadEvent(id);
         },
-        error: (error) => {
-          this.isDeletingEvent.set(false);
-          this.showError('Delete failed', `Failed to delete event: ${this.getErrorMessage(error)}`, 'delete');
+        error: (err) => {
+          this.savingSettings.set(false);
+          this.toast.error(extractErrorMessage(err, 'Failed to update event settings.'));
         },
       });
   }
 
-  closeSuccessModal(): void {
-    if (this.successContext() === 'delete') {
-      this.clearDeleteCountdown();
-      this.navigateToEvents();
-      return;
-    }
-
-    this.showSuccessModal.set(false);
-    this.successContext.set(null);
-    this.successCountdownSeconds.set(null);
+  copyShareUrl(): void {
+    if (!this.isBrowser || !navigator.clipboard) return;
+    navigator.clipboard
+      .writeText(this.shareUrl())
+      .then(() => this.toast.success('Event link copied to clipboard.'))
+      .catch(() => this.toast.error('Could not copy link automatically.'));
   }
 
-  closeErrorModal(): void {
-    this.showErrorModal.set(false);
-    this.lastFailedAction.set(null);
+  onUploadFinished(): void {
+    this.loadEvent(this.eventId());
   }
 
-  retryLastAction(): void {
-    const action = this.lastFailedAction();
-    this.closeErrorModal();
-
-    if (action === 'save') {
-      this.showEditModal.set(true);
-    } else if (action === 'delete') {
-      this.openDeleteModal();
-    }
+  onRequestsUpdated(): void {
+    this.loadEvent(this.eventId());
   }
 
-  private showError(title: string, message: string, action: 'save' | 'delete'): void {
-    this.errorTitle.set(title);
-    this.errorMessage.set(message);
-    this.lastFailedAction.set(action);
-    this.showErrorModal.set(true);
-  }
+  confirmSoftDelete(): void {
+    const id = this.eventId();
+    if (!id) return;
+    this.confirmDeleteOpen.set(false);
+    this.deletingEvent.set(true);
 
-  private getErrorMessage(error: unknown): string {
-    return extractErrorMessage(error, 'Unknown error');
-  }
-
-  private startDeleteCountdown(): void {
-    this.clearDeleteCountdown();
-
-    this.ngZone.runOutsideAngular(() => {
-      this.deleteCountdownTimer = setInterval(() => {
-        const current = this.successCountdownSeconds();
-        if (current === null) {
-          this.clearDeleteCountdown();
-          return;
-        }
-
-        const next = current - 1;
-        this.ngZone.run(() => {
-          this.successCountdownSeconds.set(next);
-
-          if (next <= 0) {
-            this.clearDeleteCountdown();
-            this.navigateToEvents();
+    this.api
+      .deleteEvent(id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.deletingEvent.set(false);
+          this.toast.success('Moved to Deleted Events. Recoverable before 11:55 PM IST.');
+          this.router.navigate(['/events']);
+        },
+        error: (err) => {
+          this.deletingEvent.set(false);
+          const purge = isNightlyPurgeWindowError(err);
+          if (purge) {
+            this.purgeNotice.set(purge);
+            return;
           }
-        });
-      }, 1000);
-    });
+          this.toast.error(extractErrorMessage(err, 'Failed to delete event.'));
+        },
+      });
   }
 
-  private clearDeleteCountdown(): void {
-    if (this.deleteCountdownTimer) {
-      clearInterval(this.deleteCountdownTimer);
-      this.deleteCountdownTimer = null;
-    }
+  confirmPermanentDelete(): void {
+    const id = this.eventId();
+    if (!id) return;
+    this.confirmPermanentDeleteOpen.set(false);
+    this.purgeNotice.set(null);
+    this.deletingEvent.set(true);
+
+    this.api
+      .permanentlyDeleteEvent(id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.deletingEvent.set(false);
+          this.toast.success('Event permanently deleted.');
+          this.router.navigate(['/events']);
+        },
+        error: (err) => {
+          this.deletingEvent.set(false);
+          this.toast.error(extractErrorMessage(err, 'Failed to permanently delete event.'));
+        },
+      });
   }
 
-  private navigateToEvents(): void {
-    this.showSuccessModal.set(false);
-    this.successContext.set(null);
-    this.successCountdownSeconds.set(null);
-    this.router.navigate(['/events']);
+  restoreDeletedEvent(): void {
+    const id = this.eventId();
+    if (!id) return;
+    this.api
+      .restoreEvent(id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.toast.success('Event restored along with intact media.');
+          this.loadEvent(id);
+        },
+        error: (err) => {
+          const purge = isNightlyPurgeWindowError(err);
+          if (purge) {
+            this.purgeNotice.set(purge);
+            return;
+          }
+          this.toast.error(extractErrorMessage(err, 'Failed to restore event.'));
+        },
+      });
   }
 }

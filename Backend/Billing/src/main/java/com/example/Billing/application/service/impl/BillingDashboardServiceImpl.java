@@ -9,6 +9,7 @@ import com.example.Billing.application.service.interfaces.IEventCostAggregator;
 import com.example.Billing.application.service.interfaces.ITimeTrendCalculator;
 import com.example.Billing.infrastructure.client.MediaServiceClient;
 import com.example.Billing.infrastructure.client.UserIntegrationService;
+import com.example.Billing.infrastructure.client.dto.EventInternalDetailDTO;
 import com.example.Billing.infrastructure.client.dto.CategorySummaryDTO;
 import com.example.Billing.infrastructure.client.dto.MediaTypeSummaryDTO;
 import com.example.Billing.infrastructure.mapper.BillingDashboardMapper;
@@ -20,6 +21,7 @@ import com.example.Billing.shared.exception.UpstreamServiceException;
 import com.example.Billing.shared.util.AsyncCompletionUtils;
 import com.example.Billing.shared.util.BillingCalculator;
 import com.example.Billing.shared.util.PaginationUtils;
+import com.example.Billing.shared.util.PeriodLedgerFilter;
 import feign.FeignException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -103,7 +105,7 @@ public class BillingDashboardServiceImpl implements IBillingDashboardService {
                 () -> buildDomainBreakdownFromAggregations(userId, periodStart, periodEnd), billingTaskExecutor);
         CompletableFuture<BillingDashboardResponse.MediaTypeBreakdownDTO> mediaTypeFuture = CompletableFuture.supplyAsync(
                 () -> buildMediaTypeBreakdownFromAggregations(userId, periodStart, periodEnd), billingTaskExecutor);
-        CompletableFuture<List<Map<String, Object>>> userEventsFuture = CompletableFuture.supplyAsync(
+        CompletableFuture<List<EventInternalDetailDTO>> userEventsFuture = CompletableFuture.supplyAsync(
                 () -> eventCostAggregator.fetchUserEvents(userId), billingTaskExecutor);
 
         List<StorageUsageLedgerDTO> entries = AsyncCompletionUtils.joinUnchecked(entriesFuture);
@@ -111,16 +113,20 @@ public class BillingDashboardServiceImpl implements IBillingDashboardService {
         List<CategorySummaryDTO> prevCategories = AsyncCompletionUtils.joinUnchecked(prevCategoriesFuture);
         List<BillingDashboardResponse.DomainBreakdownItemDTO> domainBreakdown = AsyncCompletionUtils.joinUnchecked(domainFuture);
         BillingDashboardResponse.MediaTypeBreakdownDTO mediaTypeBreakdown = AsyncCompletionUtils.joinUnchecked(mediaTypeFuture);
-        List<Map<String, Object>> userEvents = AsyncCompletionUtils.joinUnchecked(userEventsFuture);
+        List<EventInternalDetailDTO> userEvents = AsyncCompletionUtils.joinUnchecked(userEventsFuture);
 
-        List<StorageUsageLedgerDTO> currentlyActive = entries.stream().filter(StorageUsageLedgerDTO::isActive).toList();
+        List<StorageUsageLedgerDTO> periodUploads =
+                PeriodLedgerFilter.filterUploadedInPeriod(entries, periodStart, periodEnd);
+        List<StorageUsageLedgerDTO> currentlyActive = periodUploads.stream()
+                .filter(doc -> PeriodLedgerFilter.isActiveAsOfPeriodEnd(doc, periodStart, periodEnd))
+                .toList();
 
         long activeStorageBytes = currentlyActive.stream()
                 .mapToLong(doc -> doc.sizeBytes() != null ? doc.sizeBytes() : 0L)
                 .sum();
         int activeFileCount = currentlyActive.size();
 
-        BigDecimal totalGbDays = calculatePeriodGbDays(entries, periodStart, periodEnd);
+        BigDecimal totalGbDays = calculatePeriodGbDays(periodUploads, periodStart, periodEnd);
         BigDecimal currentBillAccrued = calculator.calculateCost(totalGbDays);
         long daysBetween = Math.max(1L, ChronoUnit.DAYS.between(periodStart, periodEnd) + 1L);
         BigDecimal dailyStorageCost = calculator.calculateDailyCost(activeStorageBytes);
@@ -161,7 +167,7 @@ public class BillingDashboardServiceImpl implements IBillingDashboardService {
                 .build();
 
         List<BillingDashboardResponse.RecentActivityItemDTO> recentActivities =
-                buildRecentActivities(entries, requestProfiles);
+                buildRecentActivities(entries, periodStart, periodEnd, requestProfiles);
 
         return BillingDashboardResponse.builder()
                 .summary(summaryDTO)
@@ -279,7 +285,7 @@ public class BillingDashboardServiceImpl implements IBillingDashboardService {
 
         Map<String, CategorySummaryDTO> byCategory = new HashMap<>();
         try {
-            List<CategorySummaryDTO> rows = mediaServiceClient.aggregateCategories(userId, periodStart, periodEnd);
+            List<CategorySummaryDTO> rows = mediaServiceClient.aggregateCategories(userId, periodStart, periodEnd, true);
             if (rows != null) {
                 for (CategorySummaryDTO row : rows) {
                     if (row.category() != null) {
@@ -339,7 +345,7 @@ public class BillingDashboardServiceImpl implements IBillingDashboardService {
 
         Map<String, MediaTypeSummaryDTO> byType = new HashMap<>();
         try {
-            List<MediaTypeSummaryDTO> rows = mediaServiceClient.aggregateMediaTypes(userId, periodStart, periodEnd);
+            List<MediaTypeSummaryDTO> rows = mediaServiceClient.aggregateMediaTypes(userId, periodStart, periodEnd, true);
             if (rows != null) {
                 for (MediaTypeSummaryDTO row : rows) {
                     if (row.mediaType() != null) {
@@ -378,23 +384,35 @@ public class BillingDashboardServiceImpl implements IBillingDashboardService {
 
     private List<BillingDashboardResponse.RecentActivityItemDTO> buildRecentActivities(
             List<StorageUsageLedgerDTO> entries,
+            Instant periodStart,
+            Instant periodEnd,
             Map<String, UserIntegrationService.UserProfileDTO> requestProfiles) {
 
-        return entries.stream()
-                .sorted(Comparator.comparing(StorageUsageLedgerDTO::createdAt, Comparator.nullsLast(Comparator.reverseOrder())))
+        record ActivityCandidate(StorageUsageLedgerDTO doc, String action, long signedSize, Instant timestamp) {}
+
+        List<ActivityCandidate> candidates = new ArrayList<>();
+        for (StorageUsageLedgerDTO doc : entries) {
+            long size = doc.sizeBytes() != null ? doc.sizeBytes() : 0L;
+            Instant uploadAt = PeriodLedgerFilter.effectiveUploadAt(doc);
+            if (PeriodLedgerFilter.isWithinPeriod(uploadAt, periodStart, periodEnd)) {
+                boolean isCover = doc.classificationTag() == ClassificationTag.EVENT_COVER
+                        || doc.domain() == MediaDomain.EVENT_COVER;
+                candidates.add(new ActivityCandidate(doc, isCover ? "COVER_UPLOADED" : "UPLOAD", size, uploadAt));
+            }
+            if (PeriodLedgerFilter.isWithinPeriod(doc.endAt(), periodStart, periodEnd)) {
+                candidates.add(new ActivityCandidate(doc, "DELETE", -size, doc.endAt()));
+            }
+        }
+
+        return candidates.stream()
+                .sorted(Comparator.comparing(ActivityCandidate::timestamp, Comparator.nullsLast(Comparator.reverseOrder())))
                 .limit(5)
-                .map(doc -> {
-                    boolean isDelete = doc.endAt() != null;
-                    boolean isCover = doc.classificationTag() == ClassificationTag.EVENT_COVER
-                            || doc.domain() == MediaDomain.EVENT_COVER;
-                    String action = isDelete ? "DELETE" : (isCover ? "COVER_UPLOADED" : "UPLOAD");
-                    long size = doc.sizeBytes() != null ? doc.sizeBytes() : 0L;
-                    long signedSize = isDelete ? -size : size;
-                    String category = normalizeCategoryName(doc.domain());
-                    Instant timestamp = isDelete ? doc.endAt() : (doc.startAt() != null ? doc.startAt() : doc.createdAt());
+                .map(c -> {
+                    String category = normalizeCategoryName(c.doc().domain());
                     UserIntegrationService.UserProfileDTO actorProfile =
-                            userIntegrationService.resolveUser(doc.uploaderUserId(), doc.uploaderName(), requestProfiles);
-                    return dashboardMapper.toRecentActivityItemDTO(doc, actorProfile, action, category, signedSize, timestamp);
+                            userIntegrationService.resolveUser(c.doc().uploaderUserId(), c.doc().uploaderName(), requestProfiles);
+                    return dashboardMapper.toRecentActivityItemDTO(
+                            c.doc(), actorProfile, c.action(), category, c.signedSize(), c.timestamp());
                 })
                 .toList();
     }
@@ -428,7 +446,7 @@ public class BillingDashboardServiceImpl implements IBillingDashboardService {
 
     private List<StorageUsageLedgerDTO> fetchPeriodLedgers(String userId, Instant periodStart, Instant periodEnd) {
         try {
-            List<StorageUsageLedgerDTO> result = mediaServiceClient.getAllUserStorageLedger(userId, periodStart, periodEnd);
+            List<StorageUsageLedgerDTO> result = mediaServiceClient.getAllUserStorageLedger(userId, periodStart, periodEnd, true);
             return result != null ? result : Collections.emptyList();
         } catch (Exception e) {
             log.error("Failed to fetch storage ledger from MediaService for user {}: {}", userId, e.getMessage(), e);
@@ -439,7 +457,7 @@ public class BillingDashboardServiceImpl implements IBillingDashboardService {
     private List<CategorySummaryDTO> fetchPreviousCategorySummarySafely(
             String userId, Instant prevStart, Instant prevEnd) {
         try {
-            List<CategorySummaryDTO> rows = mediaServiceClient.aggregateCategories(userId, prevStart, prevEnd);
+            List<CategorySummaryDTO> rows = mediaServiceClient.aggregateCategories(userId, prevStart, prevEnd, true);
             return rows != null ? rows : Collections.emptyList();
         } catch (Exception ex) {
             log.warn("Unable to retrieve previous cycle category summary for user {}: {}", userId, ex.getMessage());

@@ -275,7 +275,7 @@ export class EventsContributorsComponent implements OnInit {
       size: this.eventMediaPageSize,
       search: this.eventMediaSearch().trim() || undefined,
       mediaType: filter === 'IMAGE' || filter === 'VIDEO' ? filter : undefined,
-      tag: filter === 'COVER' ? 'EVENT_COVER' : undefined
+      tag: filter === 'COVER' ? 'EVENT_COVER' : (filter === 'IMAGE' || filter === 'VIDEO' ? 'EVENT_MEDIA' : undefined)
     }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (res) => {
         if (gen !== this.mediaGen) return;

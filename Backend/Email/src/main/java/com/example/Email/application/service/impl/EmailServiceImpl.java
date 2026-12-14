@@ -236,12 +236,14 @@ public class EmailServiceImpl implements IEmailService {
             variables.put("subject", resolvedSubject);
             variables.put("messageBody", messageBody != null ? messageBody : "");
 
+            String templateName = resolveNotificationTemplate(resolvedType);
+
             return queueTemplatedEmail(
                     resolvedType,
                     userEmail,
                     null,
                     resolvedSubject,
-                    "generic-notification",
+                    templateName,
                     variables,
                     null,
                     null,
@@ -250,6 +252,17 @@ public class EmailServiceImpl implements IEmailService {
         } catch (Exception e) {
             throw new EmailProcessingException("Failed to send notification email", e);
         }
+    }
+
+    private String resolveNotificationTemplate(EmailType resolvedType) {
+        if (resolvedType == null) {
+            return "generic-notification";
+        }
+        return switch (resolvedType) {
+            case ACCOUNT_DELETION_SCHEDULED -> "account-deletion-scheduled";
+            case PASSWORD_CHANGED -> "password-changed";
+            default -> "generic-notification";
+        };
     }
 
     private EmailSendResponse queueTemplatedEmail(

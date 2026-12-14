@@ -25,7 +25,16 @@ public interface IMediaTelemetryService {
 
     List<StorageUsageLedgerResponse> getStorageLedger(String userId, Instant start, Instant end);
 
+    default List<StorageUsageLedgerResponse> getStorageLedger(String userId, Instant start, Instant end, boolean strictPeriod) {
+        return getStorageLedger(userId, start, end);
+    }
+
     Page<StorageUsageLedgerResponse> getStorageLedger(String userId, Instant start, Instant end, int page, int size);
+
+    default Page<StorageUsageLedgerResponse> getStorageLedger(
+            String userId, Instant start, Instant end, int page, int size, boolean strictPeriod) {
+        return getStorageLedger(userId, start, end, page, size);
+    }
 
     Optional<StorageUsageLedgerResponse> getLedgerItem(String userId, String mediaId);
 
@@ -41,7 +50,17 @@ public interface IMediaTelemetryService {
 
     List<CategorySummaryProjection> aggregateCategorySummary(String userId, Instant startDate, Instant endDate);
 
+    default List<CategorySummaryProjection> aggregateCategorySummary(
+            String userId, Instant startDate, Instant endDate, boolean strictPeriod) {
+        return aggregateCategorySummary(userId, startDate, endDate);
+    }
+
     List<MediaTypeSummaryProjection> aggregateMediaTypeSummary(String userId, Instant startDate, Instant endDate);
+
+    default List<MediaTypeSummaryProjection> aggregateMediaTypeSummary(
+            String userId, Instant startDate, Instant endDate, boolean strictPeriod) {
+        return aggregateMediaTypeSummary(userId, startDate, endDate);
+    }
 
     Page<StorageUsageLedgerResponse> queryExplorerItems(
             String userId,

@@ -43,8 +43,11 @@ public class MediaStorageGarbageCollectionServiceImpl implements IMediaStorageGa
     @Value("${media.gc.retention-days:0}")
     private int retentionDays;
 
+    @Value("${media.gc.zone:Asia/Kolkata}")
+    private String gcZone;
+
     @Override
-    @Scheduled(cron = "${media.gc.cron:0 55 23 * * *}")
+    @Scheduled(cron = "${media.gc.cron:0 55 23 * * *}", zone = "${media.gc.zone:Asia/Kolkata}")
     public void purgeOrphanedStorageFiles() {
         sweepOrphanedStorageFiles();
     }
@@ -53,8 +56,9 @@ public class MediaStorageGarbageCollectionServiceImpl implements IMediaStorageGa
     public int sweepOrphanedStorageFiles() {
         int safeBatchSize = Math.max(1, batchSize);
         Instant now = Instant.now();
+        ZoneId zoneId = ZoneId.of(gcZone);
         Instant cutoff = retentionDays > 0
-                ? ZonedDateTime.now(ZoneId.systemDefault()).minusDays(retentionDays).toInstant()
+                ? ZonedDateTime.now(zoneId).minusDays(retentionDays).toInstant()
                 : now;
 
         log.info("[Media GC] Starting full keyset physical purge sweep (batchSize={}, retentionDays={}, cutoff={})",

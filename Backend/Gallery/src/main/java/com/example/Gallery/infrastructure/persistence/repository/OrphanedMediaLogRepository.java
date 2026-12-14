@@ -13,4 +13,5 @@ import java.util.List;
 public interface OrphanedMediaLogRepository extends MongoRepository<OrphanedMediaLogDocument, String> {
     List<OrphanedMediaLogDocument> findByStatus(OrphanedMediaStatus status);
     Page<OrphanedMediaLogDocument> findByStatus(OrphanedMediaStatus status, Pageable pageable);
+    void deleteAllByUserId(String userId);
 }

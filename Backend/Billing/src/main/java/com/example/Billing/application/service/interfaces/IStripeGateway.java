@@ -26,5 +26,13 @@ public interface IStripeGateway {
             Map<String, String> metadata
     ) throws StripeException;
 
+    PaymentIntent createOffSessionPaymentIntent(
+            BigDecimal amount,
+            String customerId,
+            String paymentMethodId,
+            String invoiceId,
+            Map<String, String> metadata
+    ) throws StripeException;
+
     PaymentIntent retrievePaymentIntent(String paymentIntentId) throws StripeException;
 }

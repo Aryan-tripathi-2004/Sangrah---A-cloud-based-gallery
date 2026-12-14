@@ -62,9 +62,10 @@ public class InvoiceGenerationServiceImpl implements IInvoiceGenerationService {
 
     @Override
     public InvoiceGenerationResultResponse processCurrentMonthInvoiceGeneration() {
-        LocalDate today = LocalDate.now(ZoneId.of("UTC"));
+        ZoneId zone = billingCalculator.getBillingZone();
+        LocalDate today = LocalDate.now(zone);
         YearMonth currentYearMonth = YearMonth.from(today);
-        Instant startOfMonth = currentYearMonth.atDay(1).atStartOfDay(ZoneId.of("UTC")).toInstant();
+        Instant startOfMonth = currentYearMonth.atDay(1).atStartOfDay(zone).toInstant();
         Instant now = Instant.now();
         return generateInvoicesForRange(startOfMonth, now);
     }
@@ -130,8 +131,12 @@ public class InvoiceGenerationServiceImpl implements IInvoiceGenerationService {
     }
 
     private void generateInvoiceForUser(String userId, Instant startDate, Instant endDate) {
+        YearMonth billingMonth = startDate != null
+                ? YearMonth.from(startDate.atZone(billingCalculator.getBillingZone()))
+                : YearMonth.now(billingCalculator.getBillingZone()).minusMonths(1);
         String invoiceId = billingCalculator.generateInvoiceId(
-                (int) sequenceGeneratorService.generateSequence("invoice_sequence"));
+                (int) sequenceGeneratorService.generateSequence("invoice_sequence"),
+                billingMonth);
 
         InvoiceDTO createdInvoice = billingService.createInvoice(userId, invoiceId, startDate, endDate);
         BigDecimal totalAmount = createdInvoice.charges() != null && createdInvoice.charges().totalAmount() != null

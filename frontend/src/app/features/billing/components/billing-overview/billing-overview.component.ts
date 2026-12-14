@@ -1,9 +1,10 @@
-import { Component, DestroyRef, inject, signal, computed, input, output, effect, untracked, ChangeDetectionStrategy } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import { Component, DestroyRef, PLATFORM_ID, inject, signal, computed, input, output, effect, untracked, ChangeDetectionStrategy } from '@angular/core';
+import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { BillingApiService, BillingDashboardResponse } from '../../../../core/api/services/billing-api.service';
 import { appendUniqueByKey, normalizeSpringPage } from '../../../../core/utils/pagination.utils';
 import { DateRangeSelection } from '../../../../shared/components/date-range-picker/date-range-picker.component';
+import { UiToastService } from '../../../../shared/ui/toast.service';
 import { OverviewKpiGridComponent } from './overview-kpi-grid/overview-kpi-grid.component';
 import { OverviewEventCostTableComponent } from './overview-event-cost-table/overview-event-cost-table.component';
 import { OverviewSummaryRailComponent } from './overview-summary-rail/overview-summary-rail.component';
@@ -30,6 +31,8 @@ import { formatBytes, formatCurrency, resolveBillingErrorMessage } from '../../u
 })
 export class BillingOverviewComponent {
   private readonly api = inject(BillingApiService);
+  private readonly toast = inject(UiToastService);
+  private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly destroyRef = inject(DestroyRef);
   private dashboardGen = 0;
   private eventsGen = 0;
@@ -48,6 +51,11 @@ export class BillingOverviewComponent {
   readonly eventsHasMore = signal<boolean>(false);
   readonly eventsPageSize = 10;
   readonly showHowBillingWorks = signal<boolean>(false);
+
+  readonly activeCurrency = computed(() => {
+    const rail = this.data()?.billingRail;
+    return rail?.currencySymbol || rail?.currency || 'INR';
+  });
 
   readonly categoryDonutItems = computed<DonutChartItem[]>(() => {
     const items = this.data()?.storageBreakdown || [];
@@ -170,16 +178,25 @@ export class BillingOverviewComponent {
   }
 
   downloadInvoice(): void {
+    if (!this.isBrowser) return;
     const range = this.dateRange();
     this.api.exportCsv(range?.startDate, range?.endDate)
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(blob => {
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `sangrah_billing_report_${new Date().toISOString().slice(0, 10)}.csv`;
-        a.click();
-        window.URL.revokeObjectURL(url);
+      .subscribe({
+        next: (blob) => {
+          const url = window.URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `sangrah_billing_report_${new Date().toISOString().slice(0, 10)}.csv`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          window.URL.revokeObjectURL(url);
+          this.toast.success('Billing CSV exported.');
+        },
+        error: (err) => {
+          this.toast.error(resolveBillingErrorMessage(err, 'Failed to export billing CSV.'));
+        },
       });
   }
 

@@ -26,4 +26,10 @@ public interface EventActivityLogRepository extends MongoRepository<EventActivit
             String ownerUserId, String eventId, Instant start, Instant end, Pageable pageable);
 
     List<EventActivityLogDocument> findByEventIdOrderByTimestampDesc(String eventId);
+
+    Page<EventActivityLogDocument> findByEventIdOrderByTimestampDesc(String eventId, Pageable pageable);
+
+    void deleteAllByEventId(String eventId);
+
+    void deleteAllByOwnerUserId(String ownerUserId);
 }

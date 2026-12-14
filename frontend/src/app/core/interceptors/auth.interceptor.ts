@@ -7,11 +7,13 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   const platformId = inject(PLATFORM_ID);
   const authService = inject(AuthService);
 
-  // Skip adding token for public authentication endpoints
+  // Skip adding stored token for public auth endpoints or recovery-specific calls
   if (
     req.url.includes('/auth/token/refresh') ||
     req.url.includes('/auth/login') ||
-    req.url.includes('/auth/register')
+    req.url.includes('/auth/register') ||
+    req.url.includes('/auth/recover-account') ||
+    req.headers.has('Authorization')
   ) {
     return next(req);
   }

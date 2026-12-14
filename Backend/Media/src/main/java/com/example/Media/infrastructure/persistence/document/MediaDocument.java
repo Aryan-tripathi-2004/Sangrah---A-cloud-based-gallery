@@ -110,6 +110,8 @@ public class MediaDocument {
     @Indexed
     private List<String> customTags;
 
+    private String batchId;
+
     /**
      * Optimistic locking version field managed by Spring Data MongoDB.
      * Automatically incremented on every successful save.

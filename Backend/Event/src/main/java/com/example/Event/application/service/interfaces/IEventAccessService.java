@@ -18,6 +18,10 @@ public interface IEventAccessService {
 
     AccessRequestsResponse listAccessRequests(String eventId, String userId);
 
+    AccessRequestsResponse listAccessRequests(String eventId, String userId, Integer page, Integer size);
+
+    AccessRequestsResponse listAccessRequests(String eventId, String userId, String status, Integer page, Integer size);
+
     AccessRequestsResponse listAccessRequests(String eventId, String userId, Pageable pageable);
 
     AccessApprovalResponse approveRequest(String eventId, String requestId, AccessApprovalRequest request, String userId);

@@ -1,0 +1,102 @@
+<dialog
+  #dialogEl
+  closedby="any"
+  aria-labelledby="share-modal-title"
+  (close)="onDialogClose()"
+  class="m-auto w-[92vw] max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-slate-900 shadow-2xl">
+  <div class="flex items-start justify-between gap-3">
+    <div>
+      <h1 id="share-modal-title" class="text-lg font-semibold text-slate-900">
+        {{ mode() === 'event' ? 'Share Event' : 'Share Media' }}
+      </h1>
+      <p class="mt-0.5 text-sm text-slate-500">
+        {{ mode() === 'event'
+          ? 'Copy this event link or open the QR code for guests.'
+          : 'Send via your device apps (WhatsApp, Instagram) or copy into an Event.' }}
+      </p>
+    </div>
+    <button
+      type="button"
+      autofocus
+      (click)="closeDialog()"
+      aria-label="Close share dialog"
+      class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition cursor-pointer">
+      <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+        <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
+      </svg>
+    </button>
+  </div>
+
+  @if (mode() === 'event') {
+    <div class="mt-5 space-y-4">
+      <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 flex items-center gap-2">
+        <input
+          type="text"
+          readonly
+          [value]="eventShareUrl()"
+          aria-label="Event share link"
+          class="flex-1 bg-transparent text-xs font-mono text-slate-700 outline-none" />
+        <button
+          type="button"
+          (click)="copyEventUrl()"
+          class="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 transition cursor-pointer">
+          Copy
+        </button>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button
+          type="button"
+          (click)="requestQr.emit(); closeDialog()"
+          class="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 transition cursor-pointer">
+          Show QR Code
+        </button>
+      </div>
+    </div>
+  } @else {
+    <!-- Gallery Private Media Sharing: ONLY (A) Native Web Share API and (C) Share to Event -->
+    <div class="mt-5 space-y-5">
+      <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+        <p class="text-sm font-semibold text-slate-900">Share to External Apps</p>
+        <p class="mt-0.5 text-xs text-slate-500">
+          Your gallery stays private. Native sharing exports the media file directly to WhatsApp, Instagram, or installed apps without creating public links.
+        </p>
+        <button
+          type="button"
+          [disabled]="sharingExternal()"
+          (click)="shareViaNativeWebShare()"
+          class="mt-3 w-full rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-100 disabled:opacity-60 transition cursor-pointer">
+          {{ sharingExternal() ? 'Preparing File...' : 'Share via Device Apps (WhatsApp / Instagram)' }}
+        </button>
+      </div>
+
+      <div class="rounded-xl border border-slate-200 bg-white p-4">
+        <label for="share-target-event" class="block text-sm font-semibold text-slate-900">Share to Event</label>
+        <p class="mt-0.5 text-xs text-slate-500">Add this item directly into an Event where you can upload.</p>
+        @if (eventsLoading()) {
+          <p class="mt-3 text-xs text-slate-500">Loading your events...</p>
+        } @else if (eligibleEvents().length === 0) {
+          <p class="mt-3 text-xs text-slate-500">No events available. Create an event first to share gallery items.</p>
+        } @else {
+          <div class="mt-3 flex gap-2">
+            <select
+              id="share-target-event"
+              [ngModel]="selectedEventId()"
+              (ngModelChange)="selectedEventId.set($event)"
+              class="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-slate-900">
+              @for (ev of eligibleEvents(); track ev.id) {
+                <option [value]="ev.id">{{ ev.title }}</option>
+              }
+            </select>
+            <button
+              type="button"
+              [disabled]="sharingToEvent() || !selectedEventId()"
+              (click)="shareToSelectedEvent()"
+              class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60 transition cursor-pointer">
+              {{ sharingToEvent() ? 'Adding...' : 'Add' }}
+            </button>
+          </div>
+        }
+      </div>
+    </div>
+  }
+</dialog>

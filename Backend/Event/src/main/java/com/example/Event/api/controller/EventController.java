@@ -7,21 +7,23 @@ import com.example.Event.api.dto.request.EventUpdateRequest;
 import com.example.Event.api.dto.request.UpdateCollaboratorPermissionsRequest;
 import com.example.Event.api.dto.response.CollaboratorMutationResponse;
 import com.example.Event.api.dto.response.CollaboratorsResponse;
+import com.example.Event.api.dto.response.EventActivityLogResponse;
 import com.example.Event.api.dto.response.EventCreateResponse;
 import com.example.Event.api.dto.response.EventDeleteResponse;
 import com.example.Event.api.dto.response.EventResponse;
 import com.example.Event.api.dto.response.EventSummaryResponse;
 import com.example.Event.api.dto.response.EventUpdateResponse;
 import com.example.Event.api.dto.response.MessageResponse;
+import com.example.Event.api.dto.response.UserEventMediaListResponse;
 import com.example.Event.application.service.interfaces.IEventCollaboratorService;
+import com.example.Event.application.service.interfaces.IEventMediaQueryService;
 import com.example.Event.application.service.interfaces.IEventService;
 import com.example.Event.shared.enums.EventScope;
 import com.example.Event.shared.enums.EventVisibility;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -49,6 +51,7 @@ import java.util.List;
 public class EventController {
     private final IEventService eventService;
     private final IEventCollaboratorService collaboratorService;
+    private final IEventMediaQueryService mediaQueryService;
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(summary = "Create event")
@@ -69,20 +72,36 @@ public class EventController {
 
     @GetMapping
     @Operation(summary = "Get filtered events collection")
-    public ResponseEntity<?> getEvents(
+    public ResponseEntity<Page<EventSummaryResponse>> getEvents(
             @RequestHeader(value = "X-User-Id", required = false) String userId,
             @RequestParam(defaultValue = "GLOBAL") EventScope scope,
             @RequestParam(required = false) EventVisibility visibility,
+            @RequestParam(required = false) String accessStatus,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String sort,
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer size) {
+        return ResponseEntity.ok(
+                eventService.getEvents(userId, scope, visibility, accessStatus, search, sort, page, size));
+    }
 
-        if (page != null || size != null) {
-            int p = page != null ? Math.max(0, page) : 0;
-            int s = size != null ? Math.min(100, Math.max(1, size)) : 20;
-            Pageable pageable = PageRequest.of(p, s);
-            return ResponseEntity.ok(eventService.getEvents(userId, scope, visibility, pageable));
-        }
-        return ResponseEntity.ok(eventService.getEvents(userId, scope));
+    @GetMapping("/public/user/{targetUserId}")
+    @Operation(summary = "Get public/discoverable events created by a user whose profile is public")
+    public ResponseEntity<Page<EventSummaryResponse>> getPublicProfileEvents(
+            @PathVariable String targetUserId,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size) {
+        return ResponseEntity.ok(eventService.getPublicProfileEvents(targetUserId, page, size));
+    }
+
+    @GetMapping("/user/{targetUserId}/media")
+    @Operation(summary = "Get active approved event media for profile view (all visibilities for owner; PUBLIC events only for others)")
+    public ResponseEntity<UserEventMediaListResponse> getUserProfileMedia(
+            @PathVariable String targetUserId,
+            @RequestHeader(value = "X-User-Id", required = false) String viewerUserId,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size) {
+        return ResponseEntity.ok(mediaQueryService.getUserProfileMedia(targetUserId, viewerUserId, page, size));
     }
 
     @GetMapping("/{eventId}")
@@ -91,6 +110,16 @@ public class EventController {
             @PathVariable String eventId,
             @RequestHeader(value = "X-User-Id", required = false) String userId) {
         return ResponseEntity.ok(eventService.getEvent(eventId, userId));
+    }
+
+    @GetMapping("/{eventId}/activity")
+    @Operation(summary = "Get paginated event activity log (governed by owner ActivityVisibility setting)")
+    public ResponseEntity<Page<EventActivityLogResponse>> getEventActivity(
+            @PathVariable String eventId,
+            @RequestHeader(value = "X-User-Id", required = false) String userId,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size) {
+        return ResponseEntity.ok(eventService.getEventActivity(eventId, userId, page, size));
     }
 
     @PutMapping(value = "/{eventId}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -104,11 +133,27 @@ public class EventController {
     }
 
     @DeleteMapping("/{eventId}")
-    @Operation(summary = "Delete event")
+    @Operation(summary = "Soft-delete event and cascade soft-delete its media (cutoff 11:55 PM IST)")
     public ResponseEntity<EventDeleteResponse> deleteEvent(
             @PathVariable String eventId,
             @CurrentUserId String userId) {
         return ResponseEntity.ok(eventService.deleteEvent(eventId, userId));
+    }
+
+    @PostMapping("/{eventId}/restore")
+    @Operation(summary = "Restore soft-deleted event and recoverable media before 11:55 PM IST")
+    public ResponseEntity<EventResponse> restoreEvent(
+            @PathVariable String eventId,
+            @CurrentUserId String userId) {
+        return ResponseEntity.ok(eventService.restoreEvent(eventId, userId));
+    }
+
+    @DeleteMapping("/{eventId}/permanent")
+    @Operation(summary = "Permanently purge event and all its media immediately (available 24/7)")
+    public ResponseEntity<EventDeleteResponse> permanentlyDeleteEvent(
+            @PathVariable String eventId,
+            @CurrentUserId String userId) {
+        return ResponseEntity.ok(eventService.permanentlyDeleteEvent(eventId, userId));
     }
 
     @PostMapping("/{eventId}/collaborators")

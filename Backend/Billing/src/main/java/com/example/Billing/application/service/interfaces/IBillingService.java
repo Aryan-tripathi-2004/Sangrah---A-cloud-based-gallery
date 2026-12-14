@@ -18,8 +18,17 @@ public interface IBillingService {
     InvoiceDTO getInvoice(String userId, String invoiceId);
     byte[] getInvoicePDF(String userId, String invoiceId);
     ResponseEntity<byte[]> getInvoicePDFResponse(String userId, String invoiceId);
-    Page<InvoiceDTO> getInvoiceHistory(String userId, Pageable pageable);
-    Page<PaymentDTO> getPaymentHistory(String userId, Pageable pageable);
+    default Page<InvoiceDTO> getInvoiceHistory(String userId, Pageable pageable) {
+        return getInvoiceHistory(userId, null, null, pageable);
+    }
+
+    Page<InvoiceDTO> getInvoiceHistory(String userId, Instant startDate, Instant endDate, Pageable pageable);
+
+    default Page<PaymentDTO> getPaymentHistory(String userId, Pageable pageable) {
+        return getPaymentHistory(userId, null, null, pageable);
+    }
+
+    Page<PaymentDTO> getPaymentHistory(String userId, Instant startDate, Instant endDate, Pageable pageable);
     InvoiceDTO createInvoice(String userId, String invoiceId, Instant startDate, Instant endDate);
     InvoiceDTO markInvoiceAsPaid(String userId, String invoiceId);
     UserBillingSettingsDTO getUserSettings(String userId);

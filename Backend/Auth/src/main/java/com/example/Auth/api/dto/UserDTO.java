@@ -13,9 +13,18 @@ public record UserDTO(
         String displayName,
         String createdAt,
         String bio,
-        String avatarUrl
+        String avatarUrl,
+        String username,
+        Boolean isProfilePublic,
+        String status,
+        String deletionRequestedAt,
+        String scheduledPurgeAt
 ) {
     public UserDTO(String id, String email, String displayName, String createdAt) {
-        this(id, email, displayName, createdAt, null, null);
+        this(id, email, displayName, createdAt, null, null, null, false, "ACTIVE", null, null);
+    }
+
+    public UserDTO(String id, String email, String displayName, String createdAt, String bio, String avatarUrl) {
+        this(id, email, displayName, createdAt, bio, avatarUrl, null, false, "ACTIVE", null, null);
     }
 }

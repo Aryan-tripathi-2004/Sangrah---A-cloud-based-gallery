@@ -1,104 +1,80 @@
 <app-layout>
-      <div class="space-y-16">
-        <!-- Hero -->
-        <div class="text-center max-w-3xl mx-auto">
-          <h1 class="text-5xl font-bold mb-6">About Sangrah</h1>
-          <p class="text-xl text-slate-300 leading-relaxed">
-            Sangrah is a modern, cloud-based platform designed to help you organize, share, and celebrate your most important moments with the people you care about.
+  <div class="space-y-10">
+    <!-- Hero Card matching 11A About -->
+    <section class="rounded-2xl border border-slate-200 bg-white p-8 lg:p-12 shadow-xs">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+        <div class="lg:col-span-6 space-y-4">
+          <p class="text-xs font-semibold uppercase tracking-widest text-slate-500">About Sangrah</p>
+          <h1 class="text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 leading-tight">
+            A Made in India platform to store, share and relive your moments.
+          </h1>
+          <p class="text-sm sm:text-base text-slate-600 leading-relaxed">
+            Sangrah is a secure, flexible and privacy-first media platform that helps you organize photos, videos and shared events cleanly — billed fairly per GB-day without hidden lock-ins.
           </p>
-        </div>
-
-        <!-- Mission -->
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-12 items-center">
-          <div>
-            <h2 class="text-4xl font-bold mb-6">Our Mission</h2>
-            <p class="text-slate-300 mb-4 leading-relaxed">
-              We believe that sharing memories should be simple, secure, and enjoyable. Sangrah was created to solve the challenges of managing events and galleries across teams and communities.
-            </p>
-            <p class="text-slate-300 leading-relaxed">
-              Whether you're organizing a wedding, family reunion, festival, or just want to share photos with friends, Sangrah provides the tools you need.
-            </p>
-          </div>
-          <div class="bg-gradient-to-br from-blue-600/20 to-purple-600/20 border border-blue-500/30 rounded-2xl p-12 text-6xl flex items-center justify-center h-96">
-            🎉
-          </div>
-        </div>
-
-        <!-- Features Section -->
-        <div>
-          <h2 class="text-4xl font-bold mb-12 text-center">Core Features</h2>
-          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-            <div class="p-8 rounded-xl bg-slate-800/30 border border-slate-700/50">
-              <div class="text-5xl mb-4">📅</div>
-              <h3 class="text-xl font-bold mb-3">Event Management</h3>
-              <p class="text-slate-400">Create and manage events with flexible access controls. Keep events public for everyone or protected with access requests.</p>
-            </div>
-            <div class="p-8 rounded-xl bg-slate-800/30 border border-slate-700/50">
-              <div class="text-5xl mb-4">🖼️</div>
-              <h3 class="text-xl font-bold mb-3">Photo Galleries</h3>
-              <p class="text-slate-400">Organize your photos in beautiful galleries. Control who sees what and keep your memories organized.</p>
-            </div>
-            <div class="p-8 rounded-xl bg-slate-800/30 border border-slate-700/50">
-              <div class="text-5xl mb-4">☁️</div>
-              <h3 class="text-xl font-bold mb-3">Cloud Storage</h3>
-              <p class="text-slate-400">Store your media safely in the cloud. Scale your storage as needed with transparent, fair pricing.</p>
-            </div>
-            <div class="p-8 rounded-xl bg-slate-800/30 border border-slate-700/50">
-              <div class="text-5xl mb-4">👥</div>
-              <h3 class="text-xl font-bold mb-3">Collaboration</h3>
-              <p class="text-slate-400">Invite others to contribute to events. Share managing responsibilities and build memories together.</p>
-            </div>
-            <div class="p-8 rounded-xl bg-slate-800/30 border border-slate-700/50">
-              <div class="text-5xl mb-4">🔒</div>
-              <h3 class="text-xl font-bold mb-3">Privacy & Security</h3>
-              <p class="text-slate-400">Your data is yours. We use industry-standard encryption and never share your information.</p>
-            </div>
-            <div class="p-8 rounded-xl bg-slate-800/30 border border-slate-700/50">
-              <div class="text-5xl mb-4">💳</div>
-              <h3 class="text-xl font-bold mb-3">Fair Pricing</h3>
-              <p class="text-slate-400">Pay only for what you use. Clear billing, no hidden fees, pause or cancel anytime.</p>
-            </div>
-          </div>
-        </div>
-
-        <!-- Team Section -->
-        <div>
-          <h2 class="text-4xl font-bold mb-12 text-center">Built with ❤️</h2>
-          <div class="text-center">
-            <p class="text-xl text-slate-300 mb-8">
-              Sangrah is built by a small team of passionate developers and designers who believe in the power of meaningful connections.
-            </p>
-            <a href="#" class="inline-block px-8 py-4 bg-blue-600 hover:bg-blue-700 rounded-lg font-semibold transition">
-              Get in Touch
+          <div class="pt-2 flex flex-wrap gap-3">
+            <a
+              routerLink="/events"
+              class="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-slate-800 transition">
+              Explore Events →
+            </a>
+            <a
+              routerLink="/gallery"
+              class="inline-flex items-center rounded-lg border border-slate-200 bg-white px-5 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition">
+              Open Gallery
             </a>
           </div>
         </div>
 
-        <!-- Values -->
-        <div class="bg-gradient-to-r from-blue-600/10 to-purple-600/10 border border-blue-500/20 rounded-2xl p-12">
-          <h2 class="text-3xl font-bold mb-8 text-center">Our Values</h2>
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-8 text-center">
+        <div class="lg:col-span-6 grid grid-cols-2 gap-3">
+          <div class="rounded-2xl border border-slate-200 bg-slate-900 p-6 text-white flex flex-col justify-between min-h-36">
+            <span class="text-xs font-medium text-slate-300">Architecture</span>
             <div>
-              <h3 class="font-bold text-lg mb-2">User First</h3>
-              <p class="text-slate-400">We design everything with users in mind, listening to your feedback and continuously improving.</p>
+              <p class="text-xl font-bold">Up to 10 GB</p>
+              <p class="text-xs text-slate-300 mt-0.5">Resumable chunked streaming</p>
             </div>
+          </div>
+          <div class="rounded-2xl border border-slate-200 bg-slate-50 p-6 flex flex-col justify-between min-h-36">
+            <span class="text-xs font-medium text-slate-500">Timezone Standard</span>
             <div>
-              <h3 class="font-bold text-lg mb-2">Simplicity</h3>
-              <p class="text-slate-400">Complex features should feel simple. We obsess over making powerful tools accessible to everyone.</p>
+              <p class="text-xl font-bold text-slate-900">Asia/Kolkata</p>
+              <p class="text-xs text-slate-600 mt-0.5">Same-day trash recovery before 11:55 PM IST</p>
             </div>
+          </div>
+          <div class="rounded-2xl border border-slate-200 bg-slate-50 p-6 flex flex-col justify-between min-h-36">
+            <span class="text-xs font-medium text-slate-500">Transparency</span>
             <div>
-              <h3 class="font-bold text-lg mb-2">Trust</h3>
-              <p class="text-slate-400">Your memories matter. We take security, privacy, and reliability seriously.</p>
+              <p class="text-xl font-bold text-slate-900">₹0.033 / GB-day</p>
+              <p class="text-xs text-slate-600 mt-0.5">~₹1 / GB-month for stored bytes</p>
+            </div>
+          </div>
+          <div class="rounded-2xl border border-slate-200 bg-white p-6 flex flex-col justify-between min-h-36">
+            <span class="text-xs font-medium text-slate-500">Privacy Default</span>
+            <div>
+              <p class="text-xl font-bold text-slate-900">Zero Public Leaks</p>
+              <p class="text-xs text-slate-600 mt-0.5">Private galleries &amp; moderated events</p>
             </div>
           </div>
         </div>
+      </div>
 
-        <!-- CTA -->
-        <div class="text-center">
-          <h2 class="text-3xl font-bold mb-6">Ready to get started?</h2>
-          <a routerLink="/signup" class="inline-block px-8 py-4 bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 rounded-lg font-semibold transition">
-            Create Your Account
-          </a>
+      <div class="mt-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 border-t border-slate-100 pt-8">
+        <div class="rounded-xl border border-slate-200 bg-[#f8fafc] p-5">
+          <h2 class="text-sm font-semibold text-slate-900">Private &amp; Secure</h2>
+          <p class="mt-1 text-xs text-slate-600">Your data, your control across every upload and role.</p>
+        </div>
+        <div class="rounded-xl border border-slate-200 bg-[#f8fafc] p-5">
+          <h2 class="text-sm font-semibold text-slate-900">Flexible Storage</h2>
+          <p class="mt-1 text-xs text-slate-600">Pay only for what you use with optional cost caps.</p>
+        </div>
+        <div class="rounded-xl border border-slate-200 bg-[#f8fafc] p-5">
+          <h2 class="text-sm font-semibold text-slate-900">Event Collaboration</h2>
+          <p class="mt-1 text-xs text-slate-600">Create, share, review, and build albums together.</p>
+        </div>
+        <div class="rounded-xl border border-slate-200 bg-[#f8fafc] p-5">
+          <h2 class="text-sm font-semibold text-slate-900">Made in India</h2>
+          <p class="mt-1 text-xs text-slate-600">Built natively for Indian pricing, INR billing, and IST cutoffs.</p>
         </div>
       </div>
-    </app-layout>
+    </section>
+  </div>
+</app-layout>
