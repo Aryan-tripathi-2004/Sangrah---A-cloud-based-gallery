@@ -1,30 +1,14 @@
 <div
-  [style.color-scheme]="variant() === 'billing' ? 'only light' : 'only dark'"
-  [style.background-color]="variant() === 'billing' ? '#fafafa' : '#020617'"
-  [style.color]="variant() === 'billing' ? '#18181b' : '#f1f5f9'"
-  [class]="variant() === 'billing'
-    ? 'min-h-screen bg-zinc-50 text-zinc-900 flex flex-col font-sans antialiased'
-    : 'min-h-screen bg-gradient-to-b from-slate-950 to-slate-900 text-slate-100 flex flex-col font-sans antialiased'">
-  <header
-    [class]="variant() === 'billing'
-      ? 'bg-white border-b border-zinc-200 sticky top-0 z-40'
-      : 'border-b border-slate-800/50 bg-slate-900/50 backdrop-blur-sm sticky top-0 z-50'">
-    <div [class]="variant() === 'billing' ? 'w-full px-6 lg:px-8' : 'mx-auto max-w-7xl px-4 sm:px-6 lg:px-8'">
+  style="color-scheme: only light"
+  class="min-h-screen bg-[#f8fafc] text-[#0f172a] flex flex-col font-sans antialiased">
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-40">
+    <div [class]="isFullWidthChrome() ? 'w-full px-4 sm:px-6 lg:px-8' : 'mx-auto max-w-7xl px-4 sm:px-6 lg:px-8'">
       <div class="grid grid-cols-[1fr_auto] md:grid-cols-[1fr_auto_1fr] items-center h-16 gap-4">
         <a routerLink="/" class="justify-self-start flex items-center gap-2.5 group shrink-0">
-          @if (variant() === 'billing') {
-            <svg class="w-7 h-7 text-zinc-900 transition-transform group-hover:scale-105" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z" />
-            </svg>
-            <span class="text-lg font-bold tracking-tight text-zinc-900">Sangrah</span>
-          } @else {
-            <div class="w-8 h-8 bg-gradient-to-br from-blue-500 to-purple-600 rounded-lg flex items-center justify-center font-bold text-white transition-transform group-hover:scale-105">
-              S
-            </div>
-            <span class="text-xl font-bold bg-gradient-to-r from-blue-400 to-purple-400 bg-clip-text text-transparent">
-              Sangrah
-            </span>
-          }
+          <svg class="w-7 h-7 text-slate-900 transition-transform group-hover:scale-105" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z" />
+          </svg>
+          <span class="text-lg font-bold tracking-tight text-slate-900">Sangrah</span>
         </a>
 
         <nav aria-label="Primary" class="hidden md:flex justify-self-center items-center">
@@ -56,6 +40,19 @@
               [profileAriaLabel]="profileAriaLabel()"
               (toggleNotifications)="toggleNotifications()"
               (logoutRequested)="logout()" />
+          } @else {
+            <div class="hidden md:flex items-center gap-2">
+              <a
+                routerLink="/login"
+                class="px-3.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 text-sm font-medium transition">
+                Sign In
+              </a>
+              <a
+                routerLink="/signup"
+                class="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium transition">
+                Get Started
+              </a>
+            </div>
           }
 
           <button
@@ -64,9 +61,7 @@
             [attr.aria-expanded]="mobileMenuOpen()"
             aria-controls="mobile-primary-menu"
             aria-label="Toggle navigation menu"
-            [class]="variant() === 'billing'
-              ? 'md:hidden p-2 rounded-lg text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 transition cursor-pointer'
-              : 'md:hidden p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition cursor-pointer'">
+            class="md:hidden p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer">
             <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
             </svg>
@@ -91,13 +86,13 @@
   }
 
   <main
-    [class]="variant() === 'billing'
-      ? 'flex-1 bg-zinc-50'
-      : 'flex-1 w-full mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8'">
+    [class]="variant() === 'billing' || fullBleed()
+      ? 'flex-1 bg-[#f8fafc]'
+      : 'flex-1 w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-8'">
     <ng-content></ng-content>
   </main>
 
   @if (shouldShowFooter()) {
-    <app-footer [variant]="variant()" />
+    <app-footer [variant]="isFullWidthChrome() ? 'billing' : variant()" />
   }
 </div>

@@ -49,6 +49,14 @@
           <input type="checkbox" [(ngModel)]="formModel.includeCostAndTaxes" class="w-4 h-4 rounded text-zinc-900" />
           <span>Cost breakdown &amp; taxes</span>
         </label>
+        <label class="flex items-center gap-2 cursor-pointer">
+          <input type="checkbox" [(ngModel)]="formModel.includeContributorBreakdown" class="w-4 h-4 rounded text-zinc-900" />
+          <span>Contributor breakdown</span>
+        </label>
+        <label class="flex items-center gap-2 cursor-pointer">
+          <input type="checkbox" [(ngModel)]="formModel.includeFileCountSummary" class="w-4 h-4 rounded text-zinc-900" />
+          <span>File count summary</span>
+        </label>
       </div>
     </div>
 

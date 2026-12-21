@@ -1,76 +1,203 @@
-@if (isOpen) {
-  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm">
-    <!-- Modal Container -->
-    <div class="relative w-full h-full max-w-5xl max-h-screen flex flex-col bg-slate-900">
-      <!-- Header -->
-      <div class="flex items-center justify-between p-4 border-b border-slate-700 bg-slate-800/50">
-        <div class="flex-1">
-          <h2 class="text-lg font-semibold text-white truncate">{{ media?.originalFileName }}</h2>
-          <p class="text-xs text-slate-400 mt-1">
-            {{ media?.type === 'IMAGE' ? '🖼️ Image' : '🎬 Video' }} • {{ formatSize(media?.sizeBytes || 0) }} • {{ media?.uploadedAt | date: 'MMM d, yyyy' }}
-          </p>
-        </div>
-        <button
-          (click)="close()"
-          class="px-4 py-2 text-slate-400 hover:text-white hover:bg-slate-700 rounded transition"
-          title="Close (ESC)"
-          >
-          ✕
-        </button>
-      </div>
-      <!-- Media Content -->
-      <div class="flex-1 flex items-center justify-center overflow-auto bg-black p-4">
-        <!-- Image -->
-        @if (media?.type === 'IMAGE') {
-          <img
-            [src]="fileUrl"
-            [alt]="media?.originalFileName"
-            class="max-w-full max-h-full object-contain rounded-lg"
-            (error)="onMediaError()"
-            />
-        }
-        <!-- Video -->
-        @if (media?.type === 'VIDEO') {
-          <video
-            [src]="fileUrl"
-            controls
-            playsinline
-            autoplay
-            class="max-w-full max-h-full rounded-lg"
-            (error)="onMediaError()"
-            >
-            Your browser does not support the video tag.
-          </video>
-        }
-        <!-- Fallback -->
-        @if (!media) {
-          <div class="text-center">
-            <div class="text-6xl mb-4">⚠️</div>
-            <p class="text-slate-400">Failed to load media</p>
+@if (isOpen && media) {
+  <div class="fixed inset-0 z-50 flex items-center justify-center bg-white/75 backdrop-blur-xl p-2 sm:p-6" (click)="close()">
+    <div
+      class="relative w-full h-full max-w-6xl max-h-[92vh] rounded-2xl border border-slate-200/80 bg-white/95 shadow-2xl overflow-hidden flex flex-col lg:flex-row"
+      (click)="$event.stopPropagation()">
+      <!-- Left: White Frosted Media Stage -->
+      <div class="flex-1 bg-white/85 backdrop-blur-md flex flex-col min-h-[300px]">
+        <div class="flex items-center justify-between px-4 py-3 border-b border-slate-200/80 bg-white/80">
+          <div class="min-w-0">
+            <h2 class="text-sm font-semibold text-slate-900 truncate">{{ media.originalFileName }}</h2>
+            <p class="text-xs text-slate-500">
+              {{ media.type }} • {{ formatSize(media.sizeBytes || 0) }} • {{ media.uploadedAt | date: 'MMM d, y, h:mm a' }}
+            </p>
           </div>
-        }
-      </div>
-      <!-- Footer with Actions -->
-      <div class="flex items-center justify-between p-4 border-t border-slate-700 bg-slate-800/50">
-        <div class="text-xs text-slate-400">
-          {{ media?.type === 'IMAGE' ? '💡 Tip: Use scroll to zoom' : '💡 Tip: Use video controls to play/pause' }}
+          <div class="flex items-center gap-2 shrink-0">
+            @if (!readOnly() && !media.deletedAt) {
+              <button
+                type="button"
+                (click)="toggleFavorite()"
+                [attr.aria-label]="isFavoriteDraft() ? 'Remove from favorites' : 'Add to favorites'"
+                [attr.aria-pressed]="isFavoriteDraft()"
+                [class]="isFavoriteDraft()
+                  ? 'border-red-200 bg-red-50 text-red-600 hover:bg-red-100'
+                  : 'border-slate-200 bg-white text-slate-700 hover:border-red-200 hover:text-red-600'"
+                class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium shadow-2xs transition cursor-pointer">
+                <svg
+                  class="h-3.5 w-3.5"
+                  [class.text-red-500]="isFavoriteDraft()"
+                  viewBox="0 0 24 24"
+                  [attr.fill]="isFavoriteDraft() ? 'currentColor' : 'none'"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12z" />
+                </svg>
+                <span>{{ isFavoriteDraft() ? 'Favorited' : 'Favorite' }}</span>
+              </button>
+            }
+            <button
+              type="button"
+              (click)="downloadMedia()"
+              class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 shadow-2xs hover:bg-slate-50 transition cursor-pointer">
+              Download
+            </button>
+            @if (!readOnly() && !media.deletedAt) {
+              <button
+                type="button"
+                (click)="shareRequested.emit(media)"
+                class="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 transition cursor-pointer">
+                Share
+              </button>
+            }
+            <button
+              type="button"
+              (click)="close()"
+              aria-label="Close preview"
+              class="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition cursor-pointer">
+              ✕
+            </button>
+          </div>
         </div>
-        <div class="flex gap-2">
-          <button
-            (click)="downloadMedia()"
-            class="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded font-medium text-sm transition"
-            title="Download"
-            >
-            ⬇️ Download
-          </button>
-          <button
-            (click)="close()"
-            class="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded font-medium text-sm transition"
-            >
-            Close
-          </button>
+
+        <div class="flex-1 flex items-center justify-center overflow-auto p-4 sm:p-6 bg-slate-50/60">
+          @if (mediaLoadError()) {
+            <div class="text-center text-slate-600">
+              <p class="text-sm font-medium">Preview unavailable for this format.</p>
+              <button
+                type="button"
+                (click)="downloadMedia()"
+                class="mt-3 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer">
+                Download Original File
+              </button>
+            </div>
+          } @else if (isVideoMedia()) {
+            <video
+              [src]="fileUrl"
+              controls
+              playsinline
+              autoplay
+              class="max-w-full max-h-full rounded-xl shadow-lg ring-1 ring-slate-200/70"
+              (error)="onMediaError()">
+            </video>
+          } @else {
+            <img
+              [src]="fileUrl"
+              [alt]="media.originalFileName"
+              class="max-w-full max-h-full object-contain rounded-xl shadow-lg ring-1 ring-slate-200/70"
+              (error)="onMediaError()" />
+          }
         </div>
       </div>
+
+      <!-- Right: Metadata Inspector (Details + Description + Tags; No Activity Tab) -->
+      @if (!readOnly()) {
+        <aside class="w-full lg:w-88 border-t lg:border-t-0 lg:border-l border-slate-200 bg-white p-5 flex flex-col justify-between overflow-y-auto">
+          <div class="space-y-5">
+            <div>
+              <h3 class="text-sm font-semibold text-slate-900">Details</h3>
+              <dl class="mt-2.5 space-y-2 text-xs">
+                <div class="flex justify-between">
+                  <dt class="text-slate-500">MIME Type</dt>
+                  <dd class="font-medium text-slate-800">{{ media.mimeType || '—' }}</dd>
+                </div>
+                <div class="flex justify-between">
+                  <dt class="text-slate-500">File Size</dt>
+                  <dd class="font-medium text-slate-800">{{ formatSize(media.sizeBytes) }}</dd>
+                </div>
+                <div class="flex justify-between">
+                  <dt class="text-slate-500">Uploaded</dt>
+                  <dd class="font-medium text-slate-800">{{ media.uploadedAt | date: 'mediumDate' }}</dd>
+                </div>
+              </dl>
+            </div>
+
+            @if (!media.deletedAt) {
+              <div>
+                <label for="media-desc" class="block text-xs font-semibold text-slate-700 mb-1.5">Description</label>
+                <textarea
+                  id="media-desc"
+                  rows="3"
+                  [ngModel]="descriptionDraft()"
+                  (ngModelChange)="descriptionDraft.set($event)"
+                  placeholder="Add notes about this memory..."
+                  class="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 placeholder-slate-400 outline-none focus:border-slate-900"></textarea>
+              </div>
+
+              <div>
+                <label for="media-tag-input" class="block text-xs font-semibold text-slate-700 mb-1.5">Tags</label>
+                <div class="flex gap-1.5">
+                  <input
+                    id="media-tag-input"
+                    type="text"
+                    [ngModel]="tagInput()"
+                    (ngModelChange)="tagInput.set($event)"
+                    (keydown.enter)="$event.preventDefault(); addTag()"
+                    placeholder="Add tag..."
+                    class="flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-slate-900" />
+                  <button
+                    type="button"
+                    (click)="addTag()"
+                    class="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer">
+                    Add
+                  </button>
+                </div>
+                @if (tagsDraft().length > 0) {
+                  <div class="mt-2 flex flex-wrap gap-1.5">
+                    @for (tag of tagsDraft(); track tag) {
+                      <span class="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs text-slate-700">
+                        {{ tag }}
+                        <button type="button" (click)="removeTag(tag)" class="text-slate-400 hover:text-slate-900 cursor-pointer" [attr.aria-label]="'Remove tag ' + tag">✕</button>
+                      </span>
+                    }
+                  </div>
+                }
+              </div>
+
+              <button
+                type="button"
+                [disabled]="saving()"
+                (click)="saveMetadata()"
+                class="w-full rounded-lg bg-slate-900 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60 transition cursor-pointer">
+                {{ saving() ? 'Saving...' : 'Save Details' }}
+              </button>
+            }
+          </div>
+
+          <div class="pt-5 mt-5 border-t border-slate-200 flex flex-col gap-2">
+            @if (media.deletedAt) {
+              @if (canModifyTrashed()) {
+                <button
+                  type="button"
+                  (click)="restoreRequested.emit(media)"
+                  class="w-full rounded-lg bg-slate-900 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition cursor-pointer">
+                  Restore to Gallery
+                </button>
+                <button
+                  type="button"
+                  (click)="permanentDeleteRequested.emit(media)"
+                  class="w-full rounded-lg border border-red-200 bg-red-50 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 transition cursor-pointer">
+                  Delete Permanently Now
+                </button>
+              } @else {
+                <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
+                  <p class="font-semibold text-slate-800">Permanently Deleted</p>
+                  <p class="mt-0.5 text-[11px] leading-relaxed text-slate-500">
+                    Restore and permanent delete are only available before 11:55 PM IST on the day of deletion.
+                  </p>
+                </div>
+              }
+            } @else {
+              <button
+                type="button"
+                (click)="deleteRequested.emit(media)"
+                class="w-full rounded-lg border border-red-200 bg-white py-2 text-xs font-semibold text-red-600 hover:bg-red-50 transition cursor-pointer">
+                Move to Trash
+              </button>
+            }
+          </div>
+        </aside>
+      }
     </div>
   </div>
 }

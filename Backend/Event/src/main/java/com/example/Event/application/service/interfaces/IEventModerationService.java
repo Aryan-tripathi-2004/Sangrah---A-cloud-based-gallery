@@ -1,5 +1,6 @@
 package com.example.Event.application.service.interfaces;
 
+import com.example.Event.api.dto.request.BulkMediaModerationRequest;
 import com.example.Event.api.dto.request.MediaModerationRequest;
 import com.example.Event.api.dto.response.EventMediaModerationResponse;
 import com.example.Event.shared.enums.ApprovalStatus;
@@ -16,6 +17,8 @@ public interface IEventModerationService {
 
     EventMediaModerationResponse moderateMedia(String eventId, String mediaId, MediaModerationRequest request, String userId);
 
+    EventMediaModerationResponse bulkModerateMedia(String eventId, BulkMediaModerationRequest request, String userId);
+
     ApprovalStatus createMedia(
             String eventId,
             String mediaId,
@@ -23,10 +26,35 @@ public interface IEventModerationService {
             boolean moderationEnabled,
             String fileName,
             String mimeType,
-            String mediaType);
+            String mediaType,
+            Long sizeBytes,
+            String sourceMediaId);
+
+    default ApprovalStatus createMedia(
+            String eventId,
+            String mediaId,
+            String uploaderUserId,
+            boolean moderationEnabled,
+            String fileName,
+            String mimeType,
+            String mediaType,
+            Long sizeBytes) {
+        return createMedia(eventId, mediaId, uploaderUserId, moderationEnabled, fileName, mimeType, mediaType, sizeBytes, null);
+    }
+
+    default ApprovalStatus createMedia(
+            String eventId,
+            String mediaId,
+            String uploaderUserId,
+            boolean moderationEnabled,
+            String fileName,
+            String mimeType,
+            String mediaType) {
+        return createMedia(eventId, mediaId, uploaderUserId, moderationEnabled, fileName, mimeType, mediaType, null);
+    }
 
     default ApprovalStatus createMedia(String eventId, String mediaId, String uploaderUserId, boolean moderationEnabled) {
-        return createMedia(eventId, mediaId, uploaderUserId, moderationEnabled, null, null, null);
+        return createMedia(eventId, mediaId, uploaderUserId, moderationEnabled, null, null, null, null);
     }
 
     ApprovalStatus getMediaStatus(String eventId, String mediaId);

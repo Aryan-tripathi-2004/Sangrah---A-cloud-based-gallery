@@ -5,6 +5,7 @@ import com.example.Billing.shared.enums.PaymentStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.mongodb.repository.MongoRepository;
+import org.springframework.data.mongodb.repository.Query;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
@@ -18,6 +19,14 @@ public interface PaymentRepository extends MongoRepository<PaymentDocument, Stri
 
     Page<PaymentDocument> findByUserIdOrderByTransactionDateDesc(String userId, Pageable pageable);
 
+    @Query("{ 'userId': ?0, 'transactionDate': { $gte: ?1, $lte: ?2 } }")
+    Page<PaymentDocument> findByUserIdAndTransactionDateRangeOrderByTransactionDateDesc(
+        String userId,
+        Instant startDate,
+        Instant endDate,
+        Pageable pageable
+    );
+
     List<PaymentDocument> findByUserIdOrderByTransactionDateDesc(String userId);
 
     List<PaymentDocument> findByInvoiceIdOrderByTransactionDateDesc(String invoiceId);
@@ -28,4 +37,6 @@ public interface PaymentRepository extends MongoRepository<PaymentDocument, Stri
     );
 
     long countByUserIdAndStatus(String userId, PaymentStatus status);
+
+    long deleteAllByUserId(String userId);
 }

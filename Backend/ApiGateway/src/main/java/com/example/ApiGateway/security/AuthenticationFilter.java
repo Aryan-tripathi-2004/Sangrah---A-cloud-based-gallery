@@ -5,6 +5,7 @@ import com.example.ApiGateway.util.JwtUtil;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.JwtException;
+import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -12,31 +13,24 @@ import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.server.PathContainer;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.server.ServerWebExchange;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
 import reactor.core.publisher.Mono;
 
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
- * Global authentication and authorization filter for API Gateway.
- *
- * <p>Validates JWT tokens, enforces role-based access control, and propagates
- * trusted user-context headers ({@code X-User-Id}, {@code X-User-Email}) to
- * downstream services.</p>
- *
- * <h3>Security: Header Spoofing Prevention</h3>
- * <p>The <strong>very first action</strong> in this filter is to strip any
- * client-supplied {@code X-User-Id} and {@code X-User-Email} headers.
- * Only the Gateway is authorised to set these after JWT validation.</p>
- *
- * <p>Open endpoints and route-role mappings are sourced from
- * {@link GatewaySecurityProperties} (12-Factor externalized config).</p>
+ * Global authentication, token-revocation, and fail-closed RBAC filter for API Gateway.
  */
 @Slf4j
 @Component
@@ -46,11 +40,28 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
     private static final String INTERNAL_API_SEGMENT = "/internal/";
     private static final String INTERNAL_API_SUFFIX = "/internal";
     private static final String HEADER_TOKEN_EXPIRED = "Token-Expired";
+    private static final String RECOVERY_TOKEN_TYPE = "RECOVERY";
+    private static final String LOGOUT_PATH = "/api/v1/auth/logout";
+    private static final String CHANGE_PASSWORD_PATH = "/api/v1/users/change-password";
+    private static final String USER_PROFILE_PATH = "/api/v1/users/profile";
+
+    private static final Set<String> RESERVED_PROTECTED_EVENT_PREFIXES = Set.of(
+            "/api/v1/events/requests",
+            "/api/v1/events/deleted"
+    );
+    private static final Set<String> KNOWN_WEAK_DEFAULTS = Set.of(
+            "sangrah_internal_service_secret_change_in_prod",
+            "sangrah_secret_key_for_jwt_token_validation_please_change_in_production",
+            "your-secret-key-change-in-production",
+            "your-internal-service-secret-change-in-production"
+    );
+
+    private static final PathPatternParser PATH_PARSER = new PathPatternParser();
 
     private final JwtUtil jwtUtil;
     private final GatewaySecurityProperties securityProperties;
+    private final TokenRevocationService tokenRevocationService;
 
-    /** Internal header names that only the gateway may set. */
     @Value("${gateway.security.header.user-id:X-User-Id}")
     private String headerUserId = "X-User-Id";
 
@@ -63,30 +74,53 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
     @Value("${gateway.security.header.internal-token:X-Internal-Service-Token}")
     private String headerInternalToken = "X-Internal-Service-Token";
 
-    @Value("${gateway.security.internal-token:sangrah_internal_service_secret_change_in_prod}")
+    @Value("${gateway.security.internal-token:}")
     private String internalServiceToken;
 
-    @Value("${gateway.security.auth.bearer-prefix}")
+    @Value("${jwt.secret:}")
+    private String jwtSecret;
+
+    @Value("${gateway.security.auth.bearer-prefix:Bearer }")
     private String bearerPrefix = "Bearer ";
 
-    @Value("${gateway.security.auth.token-query-param}")
+    @Value("${gateway.security.auth.token-query-param:token}")
     private String tokenQueryParam = "token";
 
-    @Value("${gateway.security.jwt.expected-type}")
+    @Value("${gateway.security.jwt.expected-type:ACCESS}")
     private String expectedTokenType = "ACCESS";
 
-    @Value("${gateway.security.filter-order}")
+    @Value("${gateway.security.filter-order:-1}")
     private int filterOrder = -1;
+
+    @PostConstruct
+    void validateSecurityConfiguration() {
+        Map<String, List<String>> routeRoles = securityProperties.getRouteRoles();
+        if (routeRoles != null) {
+            for (String key : routeRoles.keySet()) {
+                if (key == null || !key.startsWith("/")) {
+                    throw new IllegalStateException(
+                            "Misconfigured gateway.security.route-roles key '" + key
+                                    + "': URL map keys in .properties must be bracketed as [\"/api/...\"] so leading slashes are preserved.");
+                }
+            }
+        }
+        if (!securityProperties.isStrictSecrets()) {
+            return;
+        }
+        if (internalServiceToken == null || internalServiceToken.isBlank()
+                || KNOWN_WEAK_DEFAULTS.contains(internalServiceToken.trim())) {
+            throw new IllegalStateException("INTERNAL_SERVICE_SECRET must be set to a strong non-default secret in strict mode.");
+        }
+        if (jwtSecret == null || jwtSecret.isBlank()
+                || jwtSecret.length() < 64
+                || KNOWN_WEAK_DEFAULTS.contains(jwtSecret.trim())) {
+            throw new IllegalStateException("JWT_SECRET must be >= 64 chars and non-default in strict mode.");
+        }
+    }
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-
-        // ====================================================================
-        // CRITICAL SECURITY PATCH: Strip any client-supplied identity headers.
-        // These headers must ONLY be set by the gateway after JWT validation.
-        // This prevents header-spoofing attacks where a malicious client injects
-        // X-User-Id / X-User-Email to impersonate another user.
-        // ====================================================================
+        // Strip any client-supplied identity/perimeter headers before any routing decision
         ServerHttpRequest sanitizedRequest = exchange.getRequest().mutate()
                 .headers(headers -> {
                     headers.remove(headerUserId);
@@ -100,136 +134,171 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
                 .request(sanitizedRequest)
                 .build();
 
-        // All subsequent logic operates on the sanitized exchange/request
         String path = sanitizedRequest.getPath().toString();
         String rawPath = sanitizedRequest.getURI().getRawPath();
-        String fullPath = sanitizedRequest.getURI().toString();
 
-        log.info("🔐 AuthenticationFilter - Normalized Path: {} | Raw Path: {}", path, rawPath);
-        log.debug("   Full URI: {}", fullPath);
-
-        // Refuse external ingress to internal-only endpoints anywhere in path (BFLA perimeter guard)
         if (containsInternalSegment(path) || containsInternalSegment(rawPath)) {
-            log.warn("🚨 External ingress to internal endpoint refused: {}", path);
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "External access to internal endpoints is strictly prohibited.");
+            log.warn("Blocked external ingress to internal endpoint: {}", path);
+            return Mono.error(new ResponseStatusException(
+                    HttpStatus.FORBIDDEN, "External access to internal endpoints is strictly prohibited."));
         }
 
-        // Allow public endpoints without authentication
         if (isOpenApi(path)) {
-            log.info("✅ Public endpoint allowed: {}", path);
             return chain.filter(sanitizedExchange);
         }
 
-        // Extract Authorization header or token query parameter
-        String token = null;
-        List<String> authHeaders = sanitizedRequest.getHeaders().getOrEmpty(HttpHeaders.AUTHORIZATION);
+        String token = extractToken(sanitizedRequest);
 
-        if (!authHeaders.isEmpty() && authHeaders.get(0).startsWith(bearerPrefix)) {
-            token = authHeaders.get(0).substring(bearerPrefix.length());
-            log.info("📋 Authorization header present");
-        } else {
-            // Check query parameter (used by <img> and <video> tags where Authorization header cannot be set)
-            token = sanitizedRequest.getQueryParams().getFirst(tokenQueryParam);
-            if (token != null && !token.isBlank()) {
-                log.info("📋 Token query parameter present");
+        if ((token == null || token.isBlank()) && isAnonymousOpenGetAllowed(sanitizedRequest, path)) {
+            ServerHttpRequest.Builder anonBuilder = sanitizedRequest.mutate();
+            if (internalServiceToken != null && !internalServiceToken.isBlank()) {
+                anonBuilder.header(headerInternalToken, internalServiceToken);
             }
+            return chain.filter(sanitizedExchange.mutate().request(anonBuilder.build()).build());
         }
 
         if (token == null || token.isBlank()) {
-            log.warn("❌ No token found for protected route: {}", path);
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Missing authorization token");
+            return Mono.error(new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Missing authorization token"));
         }
 
+        final Claims claims;
         try {
-            // Cryptographically verify and parse JWT token EXACTLY ONCE
-            Claims claims = jwtUtil.extractAllClaims(token);
-
-            // Strictly enforce token type isolation (API7:2023 Token Confusion Prevention)
-            String tokenType = jwtUtil.extractTokenType(claims);
-            if (!expectedTokenType.equals(tokenType)) {
-                log.warn("🚨 Invalid token type: {}. Expected: {} for path: {}", tokenType, expectedTokenType, path);
-                throw new JwtException("Invalid token type. Only " + expectedTokenType + " tokens are permitted.");
-            }
-
-            // Extract role and check authorization from pre-parsed claims
-            String role = jwtUtil.extractRole(claims);
-            log.info("👤 Token role: {}", role);
-
-            if (role == null || role.isBlank()) {
-                log.warn("❌ No role claim in token");
-                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "No role claim in token");
-            }
-
-            if ("SYSTEM".equalsIgnoreCase(role) || "INTERNAL".equalsIgnoreCase(role)) {
-                log.warn("🚨 Privileged internal role '{}' cannot be asserted via external JWT", role);
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Role not permitted for external requests");
-            }
-
-            // Check if user has required role for the endpoint
-            if (!isAuthorized(path, role)) {
-                log.warn("❌ User with role {} not authorized for path: {}", role, path);
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "User with role " + role + " not authorized for path");
-            }
-
-            log.info("✅ Authorization successful for path: {} with role: {}", path, role);
-
-            // Extract user context from pre-parsed claims and add as trusted request headers
-            String userId = jwtUtil.extractUserId(claims);
-            String email = jwtUtil.extractEmail(claims);
-
-            log.info("📤 Adding trusted user context headers - userId: {}, email: {}", userId, email);
-
-            // Mutate the sanitized request to append gateway-trusted identity and perimeter headers
-            ServerHttpRequest.Builder requestBuilder = sanitizedRequest.mutate()
-                    .header(headerUserId, userId != null ? userId : "")
-                    .header(headerUserEmail, email != null ? email : "")
-                    .header(headerUserRole, role);
-            if (internalServiceToken != null && !internalServiceToken.isBlank()) {
-                requestBuilder.header(headerInternalToken, internalServiceToken);
-            }
-            ServerHttpRequest enrichedRequest = requestBuilder.build();
-
-            ServerWebExchange enrichedExchange = sanitizedExchange.mutate()
-                    .request(enrichedRequest)
-                    .build();
-
-            log.info("✅ User context headers added, forwarding to downstream service");
-            return chain.filter(enrichedExchange);
-
-        } catch (ResponseStatusException e) {
-            throw e;
+            claims = jwtUtil.extractAllClaims(token);
         } catch (ExpiredJwtException e) {
-            log.warn("⌛ Token expired for path: {}", path);
             ResponseStatusException exception = new ResponseStatusException(
                     HttpStatus.UNAUTHORIZED, "The provided authentication token has expired.", e);
             exception.getResponseHeaders().add(HEADER_TOKEN_EXPIRED, "true");
-            throw exception;
+            return Mono.error(exception);
         } catch (JwtException e) {
-            log.error("❌ Cryptographic token failure for path: {} | {}", path, e.getMessage());
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid authentication token.", e);
-        } catch (Exception e) {
-            log.error("❌ Auth filter exception: {}", e.getMessage(), e);
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Authentication processing failed.", e);
+            return Mono.error(new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid authentication token.", e));
         }
+
+        String tokenType = jwtUtil.extractTokenType(claims);
+        if (RECOVERY_TOKEN_TYPE.equals(tokenType)) {
+            if (!isRecoveryPath(path)) {
+                return Mono.error(new ResponseStatusException(
+                        HttpStatus.FORBIDDEN, "Recovery token may only be used to recover a pending-deletion account."));
+            }
+        } else if (!expectedTokenType.equals(tokenType)) {
+            return Mono.error(new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED, "Invalid token type. Only " + expectedTokenType + " tokens are permitted."));
+        }
+
+        String role = jwtUtil.extractRole(claims);
+        if (role == null || role.isBlank()) {
+            return Mono.error(new ResponseStatusException(HttpStatus.UNAUTHORIZED, "No role claim in token"));
+        }
+
+        if ("SYSTEM".equalsIgnoreCase(role) || "INTERNAL".equalsIgnoreCase(role)) {
+            return Mono.error(new ResponseStatusException(HttpStatus.FORBIDDEN, "Role not permitted for external requests"));
+        }
+
+        if (!RECOVERY_TOKEN_TYPE.equals(tokenType) && !isAuthorized(path, role)) {
+            return Mono.error(new ResponseStatusException(
+                    HttpStatus.FORBIDDEN, "User with role " + role + " not authorized for path"));
+        }
+
+        final String finalToken = token;
+        return tokenRevocationService.isTokenActive(finalToken)
+                .flatMap(active -> {
+                    if (!Boolean.TRUE.equals(active)) {
+                        return Mono.error(new ResponseStatusException(
+                                HttpStatus.UNAUTHORIZED, "Token has been revoked or is no longer active."));
+                    }
+
+                    if (LOGOUT_PATH.equals(path)) {
+                        tokenRevocationService.markRevoked(finalToken);
+                    } else if (CHANGE_PASSWORD_PATH.equals(path)
+                            || (USER_PROFILE_PATH.equals(path) && HttpMethod.DELETE.equals(sanitizedRequest.getMethod()))) {
+                        tokenRevocationService.evict(finalToken);
+                    }
+
+                    String userId = jwtUtil.extractUserId(claims);
+                    String email = jwtUtil.extractEmail(claims);
+
+                    ServerHttpRequest.Builder requestBuilder = sanitizedRequest.mutate()
+                            .header(headerUserId, userId != null ? userId : "")
+                            .header(headerUserEmail, email != null ? email : "")
+                            .header(headerUserRole, role);
+                    if (internalServiceToken != null && !internalServiceToken.isBlank()) {
+                        requestBuilder.header(headerInternalToken, internalServiceToken);
+                    }
+
+                    ServerWebExchange enrichedExchange = sanitizedExchange.mutate()
+                            .request(requestBuilder.build())
+                            .build();
+                    if (CHANGE_PASSWORD_PATH.equals(path)
+                            || (USER_PROFILE_PATH.equals(path) && HttpMethod.DELETE.equals(sanitizedRequest.getMethod()))) {
+                        return chain.filter(enrichedExchange)
+                                .doFinally(signalType -> tokenRevocationService.evict(finalToken));
+                    }
+                    return chain.filter(enrichedExchange);
+                });
     }
 
-    /**
-     * Check if path is a public/open API endpoint.
-     * Uses externalized configuration from {@link GatewaySecurityProperties}.
-     */
+    private String extractToken(ServerHttpRequest request) {
+        List<String> authHeaders = request.getHeaders().getOrEmpty(HttpHeaders.AUTHORIZATION);
+        if (!authHeaders.isEmpty() && authHeaders.get(0).startsWith(bearerPrefix)) {
+            return authHeaders.get(0).substring(bearerPrefix.length()).trim();
+        }
+        String queryToken = request.getQueryParams().getFirst(tokenQueryParam);
+        return (queryToken != null && !queryToken.isBlank()) ? queryToken.trim() : null;
+    }
+
     private boolean isOpenApi(String path) {
         List<String> openEndpoints = securityProperties.getOpenEndpoints();
         if (openEndpoints == null || openEndpoints.isEmpty() || path == null) {
             return false;
         }
-
         for (String endpoint : openEndpoints) {
             if (endpoint == null || endpoint.isBlank()) {
                 continue;
             }
             String clean = endpoint.trim().replaceAll("/+$", "");
             if (path.equals(clean) || path.startsWith(clean + "/")) {
-                log.debug("🔍 Open API matched: {} for path: {}", clean, path);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isAnonymousOpenGetAllowed(ServerHttpRequest request, String path) {
+        HttpMethod method = request.getMethod();
+        if (method != HttpMethod.GET && method != HttpMethod.HEAD) {
+            return false;
+        }
+        if (path == null) {
+            return false;
+        }
+        for (String reserved : RESERVED_PROTECTED_EVENT_PREFIXES) {
+            if (path.equals(reserved) || path.startsWith(reserved + "/")) {
+                return false;
+            }
+        }
+        if ("/api/v1/events".equals(path)) {
+            String scope = request.getQueryParams().getFirst("scope");
+            if (scope != null && !scope.isBlank() && !"GLOBAL".equalsIgnoreCase(scope.trim())) {
+                return false;
+            }
+        }
+        return matchesAnyPattern(path, securityProperties.getOpenGetEndpoints());
+    }
+
+    private boolean isRecoveryPath(String path) {
+        return matchesAnyPattern(path, securityProperties.getRecoveryEndpoints());
+    }
+
+    private boolean matchesAnyPattern(String path, List<String> patterns) {
+        if (path == null || patterns == null || patterns.isEmpty()) {
+            return false;
+        }
+        PathContainer container = PathContainer.parsePath(path);
+        for (String rawPattern : patterns) {
+            if (rawPattern == null || rawPattern.isBlank()) {
+                continue;
+            }
+            PathPattern compiled = PATH_PARSER.parse(rawPattern.trim());
+            if (compiled.matches(container)) {
                 return true;
             }
         }
@@ -237,32 +306,34 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
     }
 
     /**
-     * Check if user role is authorized to access the endpoint.
-     * Uses externalized configuration from {@link GatewaySecurityProperties}.
+     * Fail-closed RBAC evaluation against {@link GatewaySecurityProperties#getRouteRoles()}.
      */
     private boolean isAuthorized(String path, String role) {
         Map<String, List<String>> routeRoles = securityProperties.getRouteRoles();
         if (routeRoles == null || routeRoles.isEmpty() || path == null) {
-            // No route-role restrictions configured — permit by default
-            return true;
+            return false;
         }
 
-        // Sort entries by route length descending to evaluate most specific prefixes first
         List<Map.Entry<String, List<String>>> sortedRoutes = routeRoles.entrySet().stream()
                 .filter(e -> e.getKey() != null && !e.getKey().isBlank())
                 .sorted((a, b) -> Integer.compare(b.getKey().trim().length(), a.getKey().trim().length()))
                 .toList();
 
         for (Map.Entry<String, List<String>> entry : sortedRoutes) {
-            String route = entry.getKey();
-            List<String> allowedRoles = entry.getValue();
-            String cleanRoute = route.trim().replaceAll("/+$", "");
+            String cleanRoute = entry.getKey().trim().replaceAll("/+$", "");
             if (path.equals(cleanRoute) || path.startsWith(cleanRoute + "/")) {
-                return allowedRoles != null && allowedRoles.contains(role.toUpperCase());
+                List<String> allowedRoles = entry.getValue();
+                if (allowedRoles == null || allowedRoles.isEmpty()) {
+                    return false;
+                }
+                String normalizedRole = role.trim().toUpperCase(Locale.ROOT);
+                if (normalizedRole.startsWith("ROLE_")) {
+                    normalizedRole = normalizedRole.substring("ROLE_".length());
+                }
+                return allowedRoles.contains(normalizedRole) || allowedRoles.contains("ROLE_" + normalizedRole);
             }
         }
-        // If route not in map, allow access (permit by default for new routes)
-        return true;
+        return false;
     }
 
     private boolean containsInternalSegment(String candidatePath) {

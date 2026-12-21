@@ -1,5 +1,6 @@
 package com.example.Billing.infrastructure.persistence.document;
 
+import com.example.Billing.shared.enums.WebhookEventStatus;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -31,6 +32,18 @@ public class WebhookEventDocument {
 
     private String eventType;
 
+    private WebhookEventStatus status;
+
+    private Instant claimExpiresAt;
+
+    private Integer attemptCount;
+
+    private String lastError;
+
     @CreatedDate
+    private Instant createdAt;
+
+    private Instant updatedAt;
+
     private Instant processedAt;
 }

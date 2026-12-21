@@ -24,7 +24,7 @@ public class NotificationPreferenceController {
         return ResponseEntity.ok(notificationService.getPreferences(userId));
     }
 
-    @PatchMapping
+    @RequestMapping(method = {RequestMethod.PATCH, RequestMethod.PUT})
     @Operation(summary = "Update notification preferences")
     public ResponseEntity<NotificationPreferenceResponse> update(
             @CurrentUserId String userId,

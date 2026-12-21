@@ -9,6 +9,7 @@ public record EventActivityLogResponse(
         String ownerUserId,
         String actorUserId,
         String actorName,
+        String actorAvatarUrl,
         String actorRole,
         String actionType,
         String details,

@@ -79,6 +79,33 @@ public class GatewaySecurityProperties {
     private List<String> openEndpoints;
 
     /**
+     * Method-restricted (GET/HEAD only) public path patterns.
+     * Requests without a token are allowed anonymously (with gateway internal perimeter header only);
+     * requests carrying a token still undergo full JWT validation and revocation checks.
+     */
+    private List<String> openGetEndpoints;
+
+    /**
+     * Endpoints allowed when presenting a scoped RECOVERY JWT token.
+     */
+    private List<String> recoveryEndpoints;
+
+    /**
+     * Enables real-time token blacklist checks against Auth service.
+     */
+    private boolean blacklistCheckEnabled = true;
+
+    /**
+     * Controls behavior if Auth service is unreachable during blacklist checks (false = fail closed).
+     */
+    private boolean blacklistFailOpen = false;
+
+    /**
+     * Enforces non-default JWT and internal service secrets on startup.
+     */
+    private boolean strictSecrets = true;
+
+    /**
      * Role-based access control mapping.
      * Keys are route path prefixes; values are lists of allowed role names.
      * Example: /api/v1/gallery -> [USER, ADMIN]

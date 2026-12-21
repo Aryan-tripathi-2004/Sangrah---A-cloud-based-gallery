@@ -1,5 +1,6 @@
 package com.example.Media.application.service.interfaces;
 
+import com.example.Media.api.dto.response.BulkPermanentDeleteResponse;
 import com.example.Media.api.dto.response.MediaDeleteResponse;
 import com.example.Media.api.dto.response.MediaResponse;
 import com.example.Media.shared.enums.ClassificationTag;
@@ -35,6 +36,8 @@ public interface IMediaStorageLifecycleService {
 
     MediaDeleteResponse permanentlyDelete(String mediaId, String callerUserId, String role);
 
+    BulkPermanentDeleteResponse permanentlyDeleteBulk(List<String> mediaIds, String callerUserId, String role);
+
     void reclassify(
             String mediaId,
             MediaDomain domain,
@@ -42,4 +45,17 @@ public interface IMediaStorageLifecycleService {
             String entityName,
             ClassificationTag classificationTag,
             String ownerUserId);
+
+    MediaResponse cloneMedia(
+            String sourceMediaId,
+            String targetUserId,
+            MediaDomain targetDomain,
+            String targetEntityRefId,
+            String targetEntityName,
+            ClassificationTag requestedTag,
+            String uploaderUserId,
+            String uploaderName,
+            UploaderRole uploaderRole);
+
+    long purgeAllUserMedia(String userId);
 }

@@ -1,5 +1,6 @@
 package com.example.Notification.api.dto.response;
 
+import com.example.Notification.shared.enums.NotificationCategory;
 import com.example.Notification.shared.enums.NotificationType;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -23,6 +24,9 @@ public record NotificationResponse(
 
     @Schema(description = "Type of notification", example = "INFO")
     NotificationType type,
+
+    @Schema(description = "UI filter category of notification", example = "BILLING_PAYMENTS")
+    NotificationCategory category,
 
     @Schema(description = "Notification payload")
     NotificationPayloadDTO payload,

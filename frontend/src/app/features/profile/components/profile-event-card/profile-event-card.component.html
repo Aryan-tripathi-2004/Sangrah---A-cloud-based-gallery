@@ -1,0 +1,128 @@
+@let ev = event();
+<article
+  class="group relative aspect-[4/3] overflow-hidden rounded-2xl border border-slate-200/80 bg-zinc-900 shadow-2xs transition hover:shadow-md cursor-pointer"
+  (click)="cardClicked.emit(ev)">
+  @if (getCoverUrl(); as coverUrl) {
+    <img
+      [src]="coverUrl"
+      [alt]="ev.title"
+      loading="lazy"
+      decoding="async"
+      class="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
+  } @else {
+    <div class="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-800 via-zinc-900 to-black text-white/25">
+      <svg class="h-12 w-12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zm10.5-11.25h.008v.008h-.008V8.25zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z" />
+      </svg>
+    </div>
+  }
+
+  <!-- Subtle readability scrim -->
+  <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-black/25"></div>
+
+  <!-- Top Left: Visibility Badge (+ Collaborator chip if shared) -->
+  <div class="absolute left-3 top-3 flex items-center gap-1.5">
+    <span class="inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-0.5 text-[11px] font-semibold text-slate-900 shadow-xs">
+      @if (visibilityLabel() === 'Public') {
+        <svg class="h-3 w-3 text-slate-700" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 21a9.004 9.004 0 008.716-6.747M12 21a9.004 9.004 0 01-8.716-6.747M12 21c2.485 0 4.5-4.03 4.5-9S14.485 3 12 3m0 18c-2.485 0-4.5-4.03-4.5-9S9.515 3 12 3m0 0a8.997 8.997 0 017.843 4.582M12 3a8.997 8.997 0 00-7.843 4.582m15.686 0A11.953 11.953 0 0112 10.5c-2.998 0-5.74-1.1-7.843-2.918" />
+        </svg>
+      } @else if (visibilityLabel() === 'Protected') {
+        <svg class="h-3 w-3 text-slate-700" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z" />
+        </svg>
+      } @else {
+        <svg class="h-3 w-3 text-slate-700" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+        </svg>
+      }
+      {{ visibilityLabel() }}
+    </span>
+
+    @if (!isOwner()) {
+      <span class="rounded-full bg-zinc-900/85 px-2 py-0.5 text-[10px] font-semibold text-white">
+        Collaborator
+      </span>
+    }
+  </div>
+
+  <!-- Top Right: Contextual Actions Menu Trigger -->
+  <div class="absolute right-3 top-3" (click)="$event.stopPropagation()">
+    <button
+      type="button"
+      aria-haspopup="menu"
+      [attr.aria-expanded]="menuOpen()"
+      [attr.aria-label]="'Options for ' + ev.title"
+      (click)="menuToggled.emit(ev.id)"
+      class="flex h-7 w-7 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-xs transition hover:bg-black/70 cursor-pointer focus-visible:outline-2 focus-visible:outline-white">
+      <svg class="h-4 w-4" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+        <path d="M6 10a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zm5.5 0a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zm4 1.5a1.5 1.5 0 100-3 1.5 1.5 0 000 3z" />
+      </svg>
+    </button>
+
+    @if (menuOpen()) {
+      <div
+        role="menu"
+        class="absolute right-0 mt-1.5 w-40 rounded-xl border border-slate-200 bg-white py-1 shadow-xl z-20 text-xs">
+        <button
+          type="button"
+          role="menuitem"
+          (click)="cardClicked.emit(ev)"
+          class="w-full px-3.5 py-2 text-left font-medium text-slate-700 hover:bg-slate-50 cursor-pointer">
+          Open Event
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          (click)="shareRequested.emit(ev)"
+          class="w-full px-3.5 py-2 text-left font-medium text-slate-700 hover:bg-slate-50 cursor-pointer">
+          Share Link
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          (click)="qrRequested.emit(ev)"
+          class="w-full px-3.5 py-2 text-left font-medium text-slate-700 hover:bg-slate-50 cursor-pointer">
+          QR Code
+        </button>
+        @if (isOwner()) {
+          <button
+            type="button"
+            role="menuitem"
+            (click)="deleteRequested.emit(ev)"
+            class="w-full px-3.5 py-2 text-left font-medium text-red-600 hover:bg-red-50 cursor-pointer">
+            Delete Event
+          </button>
+        }
+      </div>
+    }
+  </div>
+
+  <!-- Bottom Overlay Metadata -->
+  <div class="absolute inset-x-0 bottom-0 p-4 text-left text-white">
+    <h3 class="truncate text-[15px] font-bold leading-snug text-white">{{ ev.title }}</h3>
+
+    <div class="mt-1 flex items-center gap-1.5 text-[11px] font-medium text-white/85">
+      <svg class="h-3.5 w-3.5 shrink-0 text-white/80" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" />
+      </svg>
+      <span class="truncate">{{ (ev.eventDate || ev.createdAt) | date:'MMM d, y' }}</span>
+    </div>
+
+    <div class="mt-1 flex items-center gap-3 text-[11px] font-medium text-white/85 tabular-nums">
+      <span class="inline-flex items-center gap-1">
+        <svg class="h-3.5 w-3.5 text-white/80" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zm10.5-11.25h.008v.008h-.008V8.25zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z" />
+        </svg>
+        {{ photoCount() | number }} {{ photoCount() === 1 ? 'Photo' : 'Photos' }}
+      </span>
+      <span class="inline-flex items-center gap-1">
+        <svg class="h-3.5 w-3.5 text-white/80" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15.91 11.672a.375.375 0 010 .656l-5.603 3.113a.375.375 0 01-.557-.328V8.887c0-.286.307-.466.557-.327l5.603 3.112z" />
+        </svg>
+        {{ videoCount() | number }} {{ videoCount() === 1 ? 'Video' : 'Videos' }}
+      </span>
+    </div>
+  </div>
+</article>

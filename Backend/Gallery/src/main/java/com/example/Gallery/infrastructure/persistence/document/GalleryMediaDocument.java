@@ -6,6 +6,8 @@ import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 import com.example.Gallery.shared.enums.MediaType;
@@ -48,6 +50,14 @@ public class GalleryMediaDocument {
     private Instant uploadedAt;
 
     @Indexed
+    @Builder.Default
+    private Boolean isFavorite = false;
+
+    private String description;
+
+    @Builder.Default
+    private List<String> tags = new ArrayList<>();
+
     private Instant deletedAt;  // null = not deleted (soft delete)
 
     private Instant createdAt;

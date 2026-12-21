@@ -32,16 +32,18 @@ public class InternalMediaTelemetryController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant startDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant endDate,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "50") int size) {
-        return telemetryService.getStorageLedger(userId, startDate, endDate, page, size);
+            @RequestParam(defaultValue = "50") int size,
+            @RequestParam(defaultValue = "false") boolean strictPeriod) {
+        return telemetryService.getStorageLedger(userId, startDate, endDate, page, size, strictPeriod);
     }
 
     @GetMapping("/ledger/user/all")
     public List<StorageUsageLedgerResponse> getAllUserStorageLedger(
             @RequestParam String userId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant startDate,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant endDate) {
-        return telemetryService.getStorageLedger(userId, startDate, endDate);
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant endDate,
+            @RequestParam(defaultValue = "false") boolean strictPeriod) {
+        return telemetryService.getStorageLedger(userId, startDate, endDate, strictPeriod);
     }
 
     @GetMapping("/ledger/item/{mediaId}")
@@ -64,16 +66,18 @@ public class InternalMediaTelemetryController {
     public List<CategorySummaryProjection> aggregateCategories(
             @RequestParam String userId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant startDate,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant endDate) {
-        return telemetryService.aggregateCategorySummary(userId, startDate, endDate);
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant endDate,
+            @RequestParam(defaultValue = "false") boolean strictPeriod) {
+        return telemetryService.aggregateCategorySummary(userId, startDate, endDate, strictPeriod);
     }
 
     @GetMapping("/telemetry/media-types")
     public List<MediaTypeSummaryProjection> aggregateMediaTypes(
             @RequestParam String userId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant startDate,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant endDate) {
-        return telemetryService.aggregateMediaTypeSummary(userId, startDate, endDate);
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant endDate,
+            @RequestParam(defaultValue = "false") boolean strictPeriod) {
+        return telemetryService.aggregateMediaTypeSummary(userId, startDate, endDate, strictPeriod);
     }
 
     @GetMapping("/telemetry/explorer")

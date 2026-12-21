@@ -7,15 +7,20 @@ import com.example.Billing.application.service.interfaces.IBillingCycleResolver;
 import com.example.Billing.application.service.interfaces.IEventCostAggregator;
 import com.example.Billing.infrastructure.client.EventServiceClient;
 import com.example.Billing.infrastructure.client.UserIntegrationService;
+import com.example.Billing.infrastructure.client.dto.EventInternalDetailDTO;
+import com.example.Billing.infrastructure.client.dto.MediaEventLookupRequest;
+import com.example.Billing.infrastructure.client.dto.SpringPageDTO;
 import com.example.Billing.shared.enums.ClassificationTag;
 import com.example.Billing.shared.enums.MediaDomain;
 import com.example.Billing.shared.enums.MediaType;
 import com.example.Billing.shared.enums.UploaderRole;
 import com.example.Billing.shared.exception.UpstreamServiceException;
 import com.example.Billing.shared.util.BillingCalculator;
+import com.example.Billing.shared.util.PeriodLedgerFilter;
 import feign.FeignException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -32,6 +37,12 @@ import java.util.stream.Collectors;
 @Slf4j
 @Service
 public class EventCostAggregatorImpl implements IEventCostAggregator {
+
+    private static final int USER_EVENTS_BATCH_SIZE = 100;
+    private static final int MEDIA_EVENT_LOOKUP_BATCH_SIZE = 200;
+
+    @Value("${billing.event-service.max-user-event-pages:50}")
+    private int maxUserEventPages = 50;
 
     private final EventServiceClient eventServiceClient;
     private final UserIntegrationService userIntegrationService;
@@ -58,12 +69,12 @@ public class EventCostAggregatorImpl implements IEventCostAggregator {
     }
 
     private EventCatalog buildEventCatalogFromEvents(
-            List<Map<String, Object>> rawEvents,
+            List<EventInternalDetailDTO> rawEvents,
             List<StorageUsageLedgerDTO> entries) {
         Map<String, EventMetadata> eventsById = new LinkedHashMap<>();
         Set<String> allCoverIds = new HashSet<>();
 
-        for (Map<String, Object> raw : rawEvents) {
+        for (EventInternalDetailDTO raw : rawEvents) {
             EventMetadata meta = toEventMetadata(raw);
             if (meta != null) {
                 eventsById.put(meta.eventId(), meta);
@@ -95,6 +106,38 @@ public class EventCostAggregatorImpl implements IEventCostAggregator {
             }
         }
 
+        // Preserve legacy attribution for event ledger entries that lack entityRefId via a bounded bulk lookup.
+        Set<String> alreadyLinkedRefs = new HashSet<>();
+        for (List<StorageUsageLedgerDTO> eventDocs : grouped.values()) {
+            for (StorageUsageLedgerDTO doc : eventDocs) {
+                if (doc.domainRefId() != null && !doc.domainRefId().isBlank()) {
+                    alreadyLinkedRefs.add(doc.domainRefId());
+                }
+            }
+        }
+        List<String> unresolvedMediaIds = new ArrayList<>();
+        Set<String> seenUnresolved = new HashSet<>();
+        for (StorageUsageLedgerDTO doc : entries) {
+            String refId = doc.domainRefId();
+            if (refId == null || refId.isBlank() || alreadyLinkedRefs.contains(refId)) {
+                continue;
+            }
+            if (isNonEventExclusiveDomain(doc)) {
+                continue;
+            }
+            if (seenUnresolved.add(refId)) {
+                unresolvedMediaIds.add(refId);
+            }
+        }
+        if (!unresolvedMediaIds.isEmpty()) {
+            Map<String, String> resolvedLinks = resolveEventIdsInBatches(unresolvedMediaIds);
+            for (Map.Entry<String, String> entry : resolvedLinks.entrySet()) {
+                if (entry.getValue() != null && !entry.getValue().isBlank()) {
+                    linkDocsByRef(byDomainRefId, grouped, seenKeysByEvent, entry.getValue(), entry.getKey());
+                }
+            }
+        }
+
         return new EventCatalog(eventsById, allCoverIds, grouped);
     }
 
@@ -112,19 +155,25 @@ public class EventCostAggregatorImpl implements IEventCostAggregator {
     public List<BillingDashboardResponse.EventBillingItemDTO> aggregateEventBreakdown(
             String userId,
             List<StorageUsageLedgerDTO> entries,
-            List<Map<String, Object>> preFetchedEvents,
+            List<EventInternalDetailDTO> preFetchedEvents,
             Instant periodStart,
             Instant effectivePeriodEnd,
             Map<String, UserIntegrationService.UserProfileDTO> requestProfiles) {
 
-        preWarmProfiles(entries, requestProfiles);
-        EventCatalog catalog = buildEventCatalogFromEvents(preFetchedEvents != null ? preFetchedEvents : List.of(), entries);
+        List<StorageUsageLedgerDTO> periodUploads =
+                PeriodLedgerFilter.filterUploadedInPeriod(entries, periodStart, effectivePeriodEnd);
+        preWarmProfiles(periodUploads, requestProfiles);
+        EventCatalog catalog = buildEventCatalogFromEvents(
+                preFetchedEvents != null ? preFetchedEvents : List.of(), periodUploads);
         List<BillingDashboardResponse.EventBillingItemDTO> items = new ArrayList<>();
         Set<String> processedEventIds = new HashSet<>();
 
         for (EventMetadata meta : catalog.eventsById().values()) {
             processedEventIds.add(meta.eventId());
             List<StorageUsageLedgerDTO> docs = catalog.groupedEntries().getOrDefault(meta.eventId(), List.of());
+            if (docs.isEmpty() && !PeriodLedgerFilter.isWithinPeriod(meta.createdAt(), periodStart, effectivePeriodEnd)) {
+                continue;
+            }
             String coverId = meta.coverImageId() != null ? meta.coverImageId() : findCoverMediaId(docs);
             items.add(calculateEventBillingItem(
                     meta.eventId(), meta.title(), coverId, meta.visibility(),
@@ -159,11 +208,13 @@ public class EventCostAggregatorImpl implements IEventCostAggregator {
             Instant effectivePeriodEnd,
             Map<String, UserIntegrationService.UserProfileDTO> requestProfiles) {
 
-        EventCatalog catalog = buildEventCatalog(userId, entries);
+        List<StorageUsageLedgerDTO> periodUploads =
+                PeriodLedgerFilter.filterUploadedInPeriod(entries, periodStart, effectivePeriodEnd);
+        EventCatalog catalog = buildEventCatalog(userId, periodUploads);
         List<StorageUsageLedgerDTO> docs = new ArrayList<>(
                 catalog.groupedEntries().getOrDefault(eventId, List.of()));
         if (docs.isEmpty()) {
-            enrichSingleEventDocs(eventId, entries, docs);
+            enrichSingleEventDocs(eventId, periodUploads, docs);
         }
 
         long totalSize = docs.stream().mapToLong(d -> d.sizeBytes() != null ? d.sizeBytes() : 0L).sum();
@@ -179,13 +230,15 @@ public class EventCostAggregatorImpl implements IEventCostAggregator {
             Instant effectivePeriodEnd,
             Map<String, UserIntegrationService.UserProfileDTO> requestProfiles) {
 
-        preWarmProfiles(entries, requestProfiles);
-        Map<String, List<StorageUsageLedgerDTO>> contributorGroups = entries.stream()
+        List<StorageUsageLedgerDTO> periodUploads =
+                PeriodLedgerFilter.filterUploadedInPeriod(entries, periodStart, effectivePeriodEnd);
+        preWarmProfiles(periodUploads, requestProfiles);
+        Map<String, List<StorageUsageLedgerDTO>> contributorGroups = periodUploads.stream()
                 .filter(d -> d.uploaderUserId() != null && !d.uploaderUserId().isBlank())
                 .collect(Collectors.groupingBy(StorageUsageLedgerDTO::uploaderUserId));
 
-        long totalContributorStorage = entries.stream()
-                .filter(StorageUsageLedgerDTO::isActive)
+        long totalContributorStorage = periodUploads.stream()
+                .filter(d -> PeriodLedgerFilter.isActiveAsOfPeriodEnd(d, periodStart, effectivePeriodEnd))
                 .mapToLong(d -> d.sizeBytes() != null ? d.sizeBytes() : 0L)
                 .sum();
         BigDecimal totalContBd = BigDecimal.valueOf(totalContributorStorage > 0 ? totalContributorStorage : 1L);
@@ -209,7 +262,7 @@ public class EventCostAggregatorImpl implements IEventCostAggregator {
                     .orElse("CONTRIBUTOR");
 
             long cStorage = docs.stream()
-                    .filter(StorageUsageLedgerDTO::isActive)
+                    .filter(d -> PeriodLedgerFilter.isActiveAsOfPeriodEnd(d, periodStart, effectivePeriodEnd))
                     .mapToLong(d -> d.sizeBytes() != null ? d.sizeBytes() : 0L)
                     .sum();
             BigDecimal sharePct = BigDecimal.valueOf(cStorage)
@@ -384,16 +437,13 @@ public class EventCostAggregatorImpl implements IEventCostAggregator {
 
     private void enrichSingleEventDocs(String eventId, List<StorageUsageLedgerDTO> entries, List<StorageUsageLedgerDTO> target) {
         try {
-            Map<String, Object> details = eventServiceClient.getEventDetails(eventId);
+            EventInternalDetailDTO details = eventServiceClient.getEventDetails(eventId);
             if (details == null) {
                 return;
             }
-            Set<String> refIds = new HashSet<>();
-            if (details.get("coverImageId") instanceof String coverId && !coverId.isBlank()) {
-                refIds.add(coverId);
-            }
-            if (details.get("mediaIds") instanceof Collection<?> mediaIds) {
-                mediaIds.stream().filter(String.class::isInstance).map(String.class::cast).forEach(refIds::add);
+            Set<String> refIds = new HashSet<>(details.safeMediaIds());
+            if (details.resolvedCoverImageId() != null) {
+                refIds.add(details.resolvedCoverImageId());
             }
             for (StorageUsageLedgerDTO d : entries) {
                 if (d.domainRefId() != null && refIds.contains(d.domainRefId())) {
@@ -409,19 +459,52 @@ public class EventCostAggregatorImpl implements IEventCostAggregator {
     }
 
     @Override
-    public List<Map<String, Object>> fetchUserEvents(String userId) {
+    public List<EventInternalDetailDTO> fetchUserEvents(String userId) {
         if (userId == null || userId.isBlank()) {
             return List.of();
         }
         try {
-            List<Map<String, Object>> events = eventServiceClient.getUserEvents(userId);
-            return events != null ? events : List.of();
+            return SpringPageDTO.fetchAllPagesStrict(
+                    maxUserEventPages,
+                    "user events",
+                    page -> eventServiceClient.getUserEvents(userId, page, USER_EVENTS_BATCH_SIZE));
         } catch (FeignException.NotFound ex) {
             return List.of();
+        } catch (IllegalStateException ex) {
+            log.error("Truncated user events fetch for user {}: {}", userId, ex.getMessage());
+            throw new UpstreamServiceException(
+                    "User event history exceeded configured fetch limit; unable to compute complete billing data", ex);
         } catch (Exception ex) {
             log.warn("Failed to fetch user events from EventService: {}", ex.getMessage());
             throw new UpstreamServiceException("EventService unavailable while fetching user events", ex);
         }
+    }
+
+    private Map<String, String> resolveEventIdsInBatches(List<String> mediaIds) {
+        Map<String, String> resolved = new HashMap<>();
+        try {
+            for (int start = 0; start < mediaIds.size(); start += MEDIA_EVENT_LOOKUP_BATCH_SIZE) {
+                int end = Math.min(start + MEDIA_EVENT_LOOKUP_BATCH_SIZE, mediaIds.size());
+                Map<String, String> batch = eventServiceClient.resolveEventIdsByMediaIds(
+                        new MediaEventLookupRequest(mediaIds.subList(start, end)));
+                if (batch != null && !batch.isEmpty()) {
+                    resolved.putAll(batch);
+                }
+            }
+        } catch (FeignException.NotFound ex) {
+            return resolved;
+        } catch (Exception ex) {
+            log.warn("Failed to resolve event mappings for legacy media entries: {}", ex.getMessage());
+            throw new UpstreamServiceException("EventService unavailable while resolving media-event associations", ex);
+        }
+        return resolved;
+    }
+
+    private boolean isNonEventExclusiveDomain(StorageUsageLedgerDTO doc) {
+        return doc.domain() == MediaDomain.GALLERY
+                || doc.domain() == MediaDomain.PROFILE_PICTURE
+                || doc.classificationTag() == ClassificationTag.GALLERY_MEDIA
+                || doc.classificationTag() == ClassificationTag.PROFILE_PICTURE;
     }
 
     private void preWarmProfiles(
@@ -438,18 +521,18 @@ public class EventCostAggregatorImpl implements IEventCostAggregator {
         userIntegrationService.preResolveUsers(keys, requestProfiles, billingTaskExecutor);
     }
 
-    private EventMetadata toEventMetadata(Map<String, Object> raw) {
-        if (raw == null || !(raw.get("id") instanceof String eventId) || eventId.isBlank()) {
+    private EventMetadata toEventMetadata(EventInternalDetailDTO raw) {
+        if (raw == null || raw.id() == null || raw.id().isBlank()) {
             return null;
         }
-        String title = raw.get("title") instanceof String t && !t.isBlank() ? t : "Event " + eventId;
-        String visibility = raw.get("visibility") instanceof String v && !v.isBlank() ? v : "PUBLIC";
-        String coverId = raw.get("coverImageId") instanceof String c && !c.isBlank() ? c : null;
-        Set<String> mediaIds = new HashSet<>();
-        if (raw.get("mediaIds") instanceof Collection<?> ids) {
-            ids.stream().filter(String.class::isInstance).map(String.class::cast).forEach(mediaIds::add);
-        }
-        return new EventMetadata(eventId, title, visibility, coverId, mediaIds);
+        return new EventMetadata(
+                raw.id(),
+                raw.resolvedTitle(),
+                raw.resolvedVisibility(),
+                raw.resolvedCoverImageId(),
+                raw.createdAt(),
+                raw.deletedAt(),
+                new HashSet<>(raw.safeMediaIds()));
     }
 
     private void linkDocsByRef(

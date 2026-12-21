@@ -13,6 +13,7 @@ import org.mapstruct.Mapping;
 import org.mapstruct.MappingConstants;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 @Mapper(
@@ -32,9 +33,14 @@ public interface ActivityLogMapper {
     @Mapping(target = "eventOrAlbum", source = "eventOrAlbum")
     @Mapping(target = "role", expression = "java(entry.role() != null ? entry.role().name() : \"OWNER\")")
     @Mapping(target = "sizeDeltaBytes", expression = "java(entry.sizeDeltaBytes() != null ? entry.sizeDeltaBytes() : 0L)")
+    @Mapping(target = "storageChangeBytes", expression = "java(entry.sizeDeltaBytes() != null ? entry.sizeDeltaBytes() : 0L)")
     @Mapping(target = "timestamp", source = "entry.timestamp")
+    @Mapping(target = "actorUserId", source = "entry.actorUserId")
     @Mapping(target = "actorName", source = "actorProfile.displayName")
     @Mapping(target = "actorAvatarUrl", source = "actorProfile.avatarUrl")
+    @Mapping(target = "mediaId", source = "entry.domainRefId")
+    @Mapping(target = "mediaPreviewIds", expression = "java(singletonMediaList(entry.domainRefId()))")
+    @Mapping(target = "mediaAffectedCount", constant = "1")
     @Mapping(target = "details", source = "details")
     ActivityLogResponse.ActivityLogItemDTO fromMediaEntry(
             MediaActivityEntryDTO entry,
@@ -52,9 +58,14 @@ public interface ActivityLogMapper {
     @Mapping(target = "eventOrAlbum", source = "eventOrAlbum")
     @Mapping(target = "role", expression = "java(eventLog.actorRole() != null ? eventLog.actorRole() : \"COLLABORATOR\")")
     @Mapping(target = "sizeDeltaBytes", expression = "java(eventLog.signedSizeDeltaBytes() != null ? eventLog.signedSizeDeltaBytes() : 0L)")
+    @Mapping(target = "storageChangeBytes", expression = "java(eventLog.signedSizeDeltaBytes() != null ? eventLog.signedSizeDeltaBytes() : 0L)")
     @Mapping(target = "timestamp", expression = "java(eventLog.timestamp() != null ? eventLog.timestamp() : Instant.now())")
+    @Mapping(target = "actorUserId", source = "eventLog.actorUserId")
     @Mapping(target = "actorName", source = "actorProfile.displayName")
     @Mapping(target = "actorAvatarUrl", source = "actorProfile.avatarUrl")
+    @Mapping(target = "mediaId", source = "eventLog.mediaId")
+    @Mapping(target = "mediaPreviewIds", expression = "java(singletonMediaList(eventLog.mediaId()))")
+    @Mapping(target = "mediaAffectedCount", expression = "java(eventLog.mediaId() != null && !eventLog.mediaId().isBlank() ? 1 : 0)")
     @Mapping(target = "details", source = "sanitizedDetails")
     ActivityLogResponse.ActivityLogItemDTO fromEventLog(
             EventActivityLogDTO eventLog,
@@ -62,6 +73,10 @@ public interface ActivityLogMapper {
             String eventOrAlbum,
             String sanitizedDetails
     );
+
+    default List<String> singletonMediaList(String mediaId) {
+        return (mediaId != null && !mediaId.isBlank()) ? List.of(mediaId) : List.of();
+    }
 
     default String resolveMediaClassificationTag(MediaActivityEntryDTO entry) {
         if (entry.classificationTag() != null) {

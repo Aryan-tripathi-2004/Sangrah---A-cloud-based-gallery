@@ -28,6 +28,20 @@ public class BillingCalculator {
     @Value("${billing.currency-symbol:₹}")
     private String configuredCurrencySymbol;
 
+    @Value("${billing.monthly-invoice.zone:Asia/Kolkata}")
+    private String billingZoneId;
+
+    public ZoneId getBillingZone() {
+        if (billingZoneId == null || billingZoneId.isBlank()) {
+            return ZoneId.of("Asia/Kolkata");
+        }
+        try {
+            return ZoneId.of(billingZoneId.trim());
+        } catch (Exception ex) {
+            return ZoneId.of("Asia/Kolkata");
+        }
+    }
+
     public String getCurrencySymbol() {
         if ("USD".equalsIgnoreCase(currency)) {
             return "$";
@@ -125,15 +139,16 @@ public class BillingCalculator {
      * @return [startOfPreviousMonth, endOfPreviousMonth]
      */
     public Instant[] getPreviousMonthRange() {
-        LocalDate today = LocalDate.now(ZoneId.of("UTC"));
+        ZoneId zone = getBillingZone();
+        LocalDate today = LocalDate.now(zone);
         YearMonth previousMonth = YearMonth.from(today).minusMonths(1);
 
         Instant start = previousMonth.atDay(1)
-            .atStartOfDay(ZoneId.of("UTC"))
+            .atStartOfDay(zone)
             .toInstant();
 
         Instant end = previousMonth.atEndOfMonth()
-            .atStartOfDay(ZoneId.of("UTC"))
+            .atStartOfDay(zone)
             .plusDays(1) // Utilize declarative date arithmetic
             .toInstant();
 
@@ -144,9 +159,10 @@ public class BillingCalculator {
      * Get current month's start date
      */
     public Instant getCurrentMonthStart() {
-        LocalDate today = LocalDate.now(ZoneId.of("UTC"));
+        ZoneId zone = getBillingZone();
+        LocalDate today = LocalDate.now(zone);
         return today.withDayOfMonth(1)
-            .atStartOfDay(ZoneId.of("UTC"))
+            .atStartOfDay(zone)
             .toInstant();
     }
 
@@ -162,7 +178,7 @@ public class BillingCalculator {
         }
 
         // Dynamically calculate the actual number of days in the current month
-        int daysInCurrentMonth = YearMonth.now(ZoneId.of("UTC")).lengthOfMonth();
+        int daysInCurrentMonth = YearMonth.now(getBillingZone()).lengthOfMonth();
 
         BigDecimal projectedGBDays = currentGBDays
             .divide(BigDecimal.valueOf(daysElapsed), 4, RoundingMode.HALF_UP)
@@ -214,16 +230,23 @@ public class BillingCalculator {
     }
 
     /**
-     * Generate invoice ID for month
+     * Generate invoice ID for previous billing month
      * Format: INV-YYYY-MM-XXXXX
      */
     public String generateInvoiceId(int sequenceNumber) {
-        LocalDate today = LocalDate.now(ZoneId.of("UTC"));
-        YearMonth previousMonth = YearMonth.from(today).minusMonths(1);
+        YearMonth previousMonth = YearMonth.now(getBillingZone()).minusMonths(1);
+        return generateInvoiceId(sequenceNumber, previousMonth);
+    }
 
+    /**
+     * Generate invoice ID matching a specific billing month.
+     * Format: INV-YYYY-MM-XXXXX
+     */
+    public String generateInvoiceId(int sequenceNumber, YearMonth billingMonth) {
+        YearMonth resolved = billingMonth != null ? billingMonth : YearMonth.now(getBillingZone()).minusMonths(1);
         return String.format("INV-%d-%02d-%05d",
-            previousMonth.getYear(),
-            previousMonth.getMonthValue(),
+            resolved.getYear(),
+            resolved.getMonthValue(),
             sequenceNumber);
     }
 }

@@ -1,6 +1,7 @@
 package com.example.Gallery.infrastructure.persistence.repository;
 
 import com.example.Gallery.infrastructure.persistence.document.GalleryMediaDocument;
+import com.example.Gallery.shared.enums.MediaType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.mongodb.repository.Aggregation;
@@ -61,6 +62,18 @@ public interface GalleryMediaRepository extends MongoRepository<GalleryMediaDocu
      * Calculate total storage used by user (non-deleted files only)
      */
     long countByUserIdAndDeletedAtIsNull(String userId);
+
+    long countByUserIdAndDeletedAtIsNullAndType(String userId, MediaType type);
+
+    long countByUserIdAndDeletedAtIsNullAndIsFavoriteTrue(String userId);
+
+    long countByUserIdAndDeletedAtIsNotNull(String userId);
+
+    List<GalleryMediaDocument> findByIdInAndUserId(List<String> ids, String userId);
+
+    List<GalleryMediaDocument> findByDeletedAtBefore(Instant cutoff);
+
+    void deleteAllByUserId(String userId);
 
     /**
      * Find all non-deleted files uploaded after a certain date

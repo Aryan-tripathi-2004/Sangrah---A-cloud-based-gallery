@@ -114,4 +114,27 @@ public record SpringPageDTO<T>(
         }
         return collected;
     }
+
+    /**
+     * Collects items across all downstream pages up to {@code maxPages}.
+     * Throws {@link IllegalStateException} when additional pages remain beyond {@code maxPages}
+     * so callers never silently return truncated results as complete.
+     */
+    public static <T> List<T> fetchAllPagesStrict(
+            int maxPages, String resourceLabel, IntFunction<SpringPageDTO<T>> pageFetcher) {
+        List<T> collected = new ArrayList<>();
+        int limit = Math.max(1, maxPages);
+        for (int pageIndex = 0; pageIndex < limit; pageIndex++) {
+            SpringPageDTO<T> batch = pageFetcher.apply(pageIndex);
+            if (batch == null || batch.safeContent().isEmpty()) {
+                return collected;
+            }
+            collected.addAll(batch.safeContent());
+            if (!batch.hasNext()) {
+                return collected;
+            }
+        }
+        throw new IllegalStateException(
+                "Incomplete fetch for " + resourceLabel + ": exceeded maxPages=" + limit);
+    }
 }

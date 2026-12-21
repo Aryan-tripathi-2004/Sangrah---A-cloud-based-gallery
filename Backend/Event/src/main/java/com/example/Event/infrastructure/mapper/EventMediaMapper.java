@@ -99,6 +99,7 @@ public interface EventMediaMapper {
     @Mapping(target = "fileName", source = "approval.fileName")
     @Mapping(target = "mimeType", source = "approval.mimeType")
     @Mapping(target = "mediaType", expression = "java(resolveMediaType(approval, null))")
+    @Mapping(target = "sizeBytes", source = "approval.sizeBytes")
     @Mapping(target = "reason", source = "approval.rejectionReason")
     EventMediaItemResponse toTimelineItem(EventMediaApprovalDocument approval);
 
@@ -120,8 +121,16 @@ public interface EventMediaMapper {
     @Mapping(target = "fileName", expression = "java(resolveFileName(approval, mediaDetails))")
     @Mapping(target = "mimeType", expression = "java(resolveMimeType(approval, mediaDetails))")
     @Mapping(target = "mediaType", expression = "java(resolveMediaType(approval, mediaDetails))")
+    @Mapping(target = "sizeBytes", expression = "java(resolveSizeBytes(approval, mediaDetails))")
     @Mapping(target = "reason", source = "approval.rejectionReason")
     EventMediaItemResponse toDetailedItem(EventMediaApprovalDocument approval, String uploaderName, String uploaderAvatarUrl, MediaServiceResponse mediaDetails);
+
+    default Long resolveSizeBytes(EventMediaApprovalDocument approval, MediaServiceResponse mediaDetails) {
+        if (approval != null && approval.getSizeBytes() != null && approval.getSizeBytes() > 0) {
+            return approval.getSizeBytes();
+        }
+        return mediaDetails != null ? mediaDetails.sizeBytes() : null;
+    }
 
     default String resolveFileName(EventMediaApprovalDocument approval, MediaServiceResponse mediaDetails) {
         if (approval != null && approval.getFileName() != null) {

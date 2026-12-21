@@ -22,4 +22,8 @@ public interface IMediaAuthorizationService {
     void verifyCanViewLedger(String headerUserId, String role);
 
     void verifySameDayRestoreWindow(MediaDocument mediaDoc);
+
+    default void verifySameDayTrashWindow(MediaDocument mediaDoc, String actionDescription) {
+        verifySameDayRestoreWindow(mediaDoc);
+    }
 }

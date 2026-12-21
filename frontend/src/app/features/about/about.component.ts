@@ -1,5 +1,4 @@
 import { Component, ChangeDetectionStrategy } from '@angular/core';
-
 import { RouterLink } from '@angular/router';
 import { LayoutComponent } from '../../shared/layout/layout.component';
 

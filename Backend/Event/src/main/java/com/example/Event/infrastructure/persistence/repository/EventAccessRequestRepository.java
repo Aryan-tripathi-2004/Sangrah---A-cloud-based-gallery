@@ -7,6 +7,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.mongodb.repository.MongoRepository;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -41,6 +42,8 @@ public interface EventAccessRequestRepository extends MongoRepository<EventAcces
 
     Page<EventAccessRequestDocument> findByEventIdAndStatusInOrderByRequestedAtDesc(String eventId, List<ApprovalStatus> status, Pageable pageable);
 
+    Page<EventAccessRequestDocument> findByEventIdAndStatusIn(String eventId, Collection<ApprovalStatus> statuses, Pageable pageable);
+
     /**
      * Find all requests by status across all events
      */
@@ -59,8 +62,27 @@ public interface EventAccessRequestRepository extends MongoRepository<EventAcces
      */
     List<EventAccessRequestDocument> findByRequesterUserId(String requesterUserId);
 
+    List<EventAccessRequestDocument> findByRequesterUserIdAndEventIdIn(
+            String requesterUserId, Collection<String> eventIds);
+
     /**
      * Find access requests across multiple events by status
      */
     List<EventAccessRequestDocument> findByEventIdInAndStatus(List<String> eventIds, ApprovalStatus status);
+
+    List<EventAccessRequestDocument> findByEventIdInAndStatusInOrderByRequestedAtDesc(List<String> eventIds, List<ApprovalStatus> statuses);
+
+    long countByEventIdInAndStatus(List<String> eventIds, ApprovalStatus status);
+
+    long countByEventIdInAndStatusIn(Collection<String> eventIds, Collection<ApprovalStatus> statuses);
+
+    List<EventAccessRequestDocument> findByEventIdInAndStatusOrderByRequestedAtDesc(
+            Collection<String> eventIds, ApprovalStatus status, Pageable pageable);
+
+    List<EventAccessRequestDocument> findByEventIdInAndStatusInOrderByRequestedAtDesc(
+            Collection<String> eventIds, Collection<ApprovalStatus> statuses, Pageable pageable);
+
+    void deleteAllByEventId(String eventId);
+
+    void deleteAllByRequesterUserId(String requesterUserId);
 }

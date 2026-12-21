@@ -2,16 +2,20 @@ package com.example.Auth.api.dto.response;
 
 import com.example.Auth.api.dto.UserDTO;
 
+import java.time.Instant;
+
 /**
  * Immutable authentication token response.
- * Returned after successful login or registration.
- *
- * <p>{@code token} is the short-lived access token (matches frontend contract).
- * {@code refreshToken} is used to obtain new access tokens via /token/refresh.
- * {@code user} contains the authenticated user's public profile.
+ * Returned after successful login, registration, or account recovery check.
  */
 public record AuthTokenResponse(
-        String token,          // Short-lived access token — named 'token' to match frontend contract
+        String token,
         String refreshToken,
-        UserDTO user
-) {}
+        UserDTO user,
+        boolean recoveryRequired,
+        Instant scheduledPurgeAt
+) {
+    public AuthTokenResponse(String token, String refreshToken, UserDTO user) {
+        this(token, refreshToken, user, false, null);
+    }
+}

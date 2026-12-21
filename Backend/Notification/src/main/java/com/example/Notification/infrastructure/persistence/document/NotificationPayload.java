@@ -6,6 +6,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.util.List;
+
 @Getter
 @Setter
 @Builder
@@ -20,4 +22,10 @@ public class NotificationPayload {
     private String rejectionReason;
     private String message;
     private String actionUrl;
+    private String title;
+    private String actorName;
+    private List<String> previewMediaIds;
+    private String invoiceId;
+    private String amountDisplay;
+    private String dueInfo;
 }

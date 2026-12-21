@@ -1,115 +1,181 @@
-<app-layout>
-  <div class="min-h-screen flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8 -mx-4 sm:-mx-6 lg:-mx-8">
-    <div class="w-full max-w-md">
-      <!-- Logo -->
-      <div class="text-center mb-8">
-        <div class="w-12 h-12 bg-gradient-to-br from-blue-500 to-purple-600 rounded-lg flex items-center justify-center font-bold text-2xl mx-auto mb-4">S</div>
-        <h1 class="text-3xl font-bold">Create Account</h1>
-        <p class="text-slate-400 mt-2">Join Sangrah and start sharing</p>
+<app-layout [showFooter]="false">
+  <div class="mx-auto max-w-4xl py-4 sm:py-8">
+    <div class="grid grid-cols-1 md:grid-cols-12 rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm">
+      <!-- Monochrome Split Image / Brand Column -->
+      <div class="md:col-span-5 bg-slate-900 p-8 text-white flex flex-col justify-between min-h-[220px] md:min-h-[620px]">
+        <div class="flex items-center gap-2">
+          <svg class="w-6 h-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z" />
+          </svg>
+          <span class="text-base font-bold">Sangrah</span>
+        </div>
+        <div>
+          <p class="text-2xl font-bold leading-snug">Create events, collect memories together.</p>
+          <div class="mt-4 h-0.5 w-10 bg-white/40 rounded-full"></div>
+        </div>
       </div>
 
-      <!-- Form -->
-      <form [formGroup]="form" (ngSubmit)="onSubmit()" class="space-y-4">
-        <!-- Display Name -->
-        <div>
-          <label class="block text-sm font-medium mb-2">Full Name</label>
-          <input
-            type="text"
-            formControlName="displayName"
-            class="w-full px-4 py-3 rounded-lg bg-slate-800/50 border border-slate-700 focus:border-blue-500 focus:outline-none transition text-slate-100 placeholder-slate-500"
-            placeholder="John Doe"
-            />
-            @if (form.get('displayName')?.invalid && form.get('displayName')?.touched) {
-              <div class="text-red-400 text-sm mt-1">
-                Name is required
-              </div>
+      <!-- Sign Up Form Column -->
+      <div class="md:col-span-7 p-6 sm:p-10 flex flex-col justify-center">
+        <div class="text-center md:text-left mb-6">
+          <h1 class="text-2xl font-bold text-slate-900">Create your account</h1>
+          <p class="mt-1 text-sm text-slate-500">Start storing and sharing your memories with Sangrah.</p>
+        </div>
+
+        @if (errorMessage()) {
+          <div role="alert" class="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            {{ errorMessage() }}
+          </div>
+        }
+
+        @if (comingSoonMessage()) {
+          <div role="status" class="mb-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+            {{ comingSoonMessage() }}
+          </div>
+        }
+
+        <form [formGroup]="form" (ngSubmit)="onSubmit()" class="space-y-4">
+          <div>
+            <label for="signup-name" class="block text-xs font-semibold text-slate-700 mb-1.5">Full Name</label>
+            <input
+              id="signup-name"
+              name="full-name"
+              type="text"
+              formControlName="displayName"
+              autocomplete="name"
+              enterkeyhint="next"
+              placeholder="Aryan Tripathi"
+              required
+              class="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none focus:border-slate-900 transition" />
+            @if (form.controls.displayName.touched && form.controls.displayName.invalid) {
+              <p class="mt-1 text-xs text-red-600">Full name is required (at least 2 characters).</p>
             }
           </div>
 
-          <!-- Email -->
           <div>
-            <label class="block text-sm font-medium mb-2">Email Address</label>
+            <label for="signup-username" class="block text-xs font-semibold text-slate-700 mb-1.5">Username</label>
+            <div class="relative">
+              <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-slate-400">&#64;</span>
+              <input
+                id="signup-username"
+                name="username"
+                type="text"
+                formControlName="username"
+                (input)="onUsernameInput($any($event.target).value)"
+                autocomplete="off"
+                autocapitalize="none"
+                autocorrect="off"
+                spellcheck="false"
+                enterkeyhint="next"
+                placeholder="aryan.tripathi"
+                required
+                class="w-full rounded-lg border border-slate-200 bg-white pl-8 pr-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none focus:border-slate-900 transition" />
+            </div>
+            @if (form.controls.username.touched && form.controls.username.invalid) {
+              <p class="mt-1 text-xs text-red-600">3–30 characters using letters, numbers, dots, or underscores.</p>
+            } @else if (usernameStatus() === 'checking') {
+              <p class="mt-1 text-xs text-slate-500">Checking username availability...</p>
+            } @else if (usernameStatus() === 'available') {
+              <p class="mt-1 text-xs text-emerald-700 font-medium">✓ {{ usernameFeedback() }}</p>
+            } @else if (usernameStatus() === 'taken') {
+              <p class="mt-1 text-xs text-red-600 font-medium">✗ {{ usernameFeedback() }}</p>
+            }
+          </div>
+
+          <div>
+            <label for="signup-email" class="block text-xs font-semibold text-slate-700 mb-1.5">Email Address</label>
             <input
+              id="signup-email"
+              name="email"
               type="email"
               formControlName="email"
-              class="w-full px-4 py-3 rounded-lg bg-slate-800/50 border border-slate-700 focus:border-blue-500 focus:outline-none transition text-slate-100 placeholder-slate-500"
-              placeholder="you@example.com"
-              />
-              @if (form.get('email')?.invalid && form.get('email')?.touched) {
-                <div class="text-red-400 text-sm mt-1">
-                  Please enter a valid email
-                </div>
-              }
-            </div>
-
-            <!-- Password -->
-            <div>
-              <label class="block text-sm font-medium mb-2">Password</label>
-              <input
-                type="password"
-                formControlName="password"
-                class="w-full px-4 py-3 rounded-lg bg-slate-800/50 border border-slate-700 focus:border-blue-500 focus:outline-none transition text-slate-100 placeholder-slate-500"
-                placeholder="••••••••"
-                />
-                @if (form.get('password')?.invalid && form.get('password')?.touched) {
-                  <div class="text-red-400 text-sm mt-1">
-                    @if (form.get('password')?.getError('required')) {
-                      <span>Password is required</span>
-                    }
-                    @if (form.get('password')?.getError('minlength')) {
-                      <span>Password must be at least 8 characters</span>
-                    }
-                  </div>
-                }
-              </div>
-
-              <!-- Confirm Password -->
-              <div>
-                <label class="block text-sm font-medium mb-2">Confirm Password</label>
-                <input
-                  type="password"
-                  formControlName="confirmPassword"
-                  class="w-full px-4 py-3 rounded-lg bg-slate-800/50 border border-slate-700 focus:border-blue-500 focus:outline-none transition text-slate-100 placeholder-slate-500"
-                  placeholder="••••••••"
-                  />
-                  @if (form.getError('passwordMismatch') && form.get('confirmPassword')?.touched) {
-                    <div class="text-red-400 text-sm mt-1">
-                      Passwords do not match
-                    </div>
-                  }
-                </div>
-
-                <!-- Error Message -->
-                @if (errorMessage()) {
-                  <div class="p-4 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400">
-                    {{ errorMessage() }}
-                  </div>
-                }
-
-                <!-- Success Message -->
-                @if (successMessage()) {
-                  <div class="p-4 rounded-lg bg-green-500/10 border border-green-500/30 text-green-400">
-                    {{ successMessage() }}
-                  </div>
-                }
-
-                <!-- Submit Button -->
-                <button
-                  type="submit"
-                  [disabled]="form.invalid || isLoading()"
-                  class="w-full px-4 py-3 rounded-lg bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 disabled:opacity-50 disabled:cursor-not-allowed font-semibold transition"
-                  >
-                  {{ isLoading() ? 'Creating Account...' : 'Create Account' }}
-                </button>
-              </form>
-
-              <!-- Login Link -->
-              <p class="text-center text-slate-400 mt-6">
-                Already have an account?
-                <a routerLink="/login" class="text-blue-400 hover:text-blue-300 font-semibold transition">
-                  Sign In
-                </a>
-              </p>
-            </div>
+              autocomplete="username"
+              spellcheck="false"
+              enterkeyhint="next"
+              placeholder="name&#64;example.com"
+              required
+              class="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none focus:border-slate-900 transition" />
+            @if (form.controls.email.touched && form.controls.email.invalid) {
+              <p class="mt-1 text-xs text-red-600">Enter a valid email address.</p>
+            }
           </div>
-        </app-layout>
+
+          <div>
+            <label for="signup-password" class="block text-xs font-semibold text-slate-700 mb-1.5">Password</label>
+            <div class="relative">
+              <input
+                id="signup-password"
+                name="new-password"
+                [type]="showPassword() ? 'text' : 'password'"
+                formControlName="password"
+                autocomplete="new-password"
+                enterkeyhint="next"
+                placeholder="Create a strong password"
+                required
+                class="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 pr-16 text-sm text-slate-900 placeholder-slate-400 outline-none focus:border-slate-900 transition" />
+              <button
+                type="button"
+                (click)="showPassword.set(!showPassword())"
+                class="absolute right-2.5 top-1/2 -translate-y-1/2 rounded px-2 py-1 text-xs font-medium text-slate-500 hover:text-slate-900 cursor-pointer">
+                {{ showPassword() ? 'Hide' : 'Show' }}
+              </button>
+            </div>
+            <ul class="mt-2 space-y-1 text-xs">
+              <li [class]="hasMinLength() ? 'text-emerald-700 font-medium' : 'text-slate-500'">
+                ✓ At least 8 characters
+              </li>
+              <li [class]="hasMixedCase() ? 'text-emerald-700 font-medium' : 'text-slate-500'">
+                ✓ Include uppercase and lowercase letters
+              </li>
+              <li [class]="hasNumberAndSpecial() ? 'text-emerald-700 font-medium' : 'text-slate-500'">
+                ✓ Include a number and a special character
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <label for="signup-confirm-password" class="block text-xs font-semibold text-slate-700 mb-1.5">Confirm Password</label>
+            <input
+              id="signup-confirm-password"
+              name="confirm-password"
+              [type]="showPassword() ? 'text' : 'password'"
+              formControlName="confirmPassword"
+              autocomplete="new-password"
+              enterkeyhint="done"
+              placeholder="Confirm your password"
+              required
+              class="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none focus:border-slate-900 transition" />
+            @if (form.controls.confirmPassword.touched && form.hasError('passwordMismatch')) {
+              <p class="mt-1 text-xs text-red-600">Passwords do not match.</p>
+            }
+          </div>
+
+          <button
+            type="submit"
+            [disabled]="isLoading() || usernameStatus() === 'taken'"
+            class="w-full rounded-lg bg-slate-900 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50 transition cursor-pointer">
+            {{ isLoading() ? 'Creating Account...' : 'Create Account' }}
+          </button>
+        </form>
+
+        <div class="my-5 flex items-center gap-3 text-xs text-slate-400">
+          <div class="h-px flex-1 bg-slate-200"></div>
+          <span>or</span>
+          <div class="h-px flex-1 bg-slate-200"></div>
+        </div>
+
+        <button
+          type="button"
+          (click)="showComingSoon('Google Sign-Up')"
+          class="w-full rounded-lg border border-slate-200 bg-white py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition flex items-center justify-center gap-2 cursor-pointer">
+          <span>Continue with Google</span>
+        </button>
+
+        <p class="mt-6 text-center text-xs text-slate-600">
+          Already have an account?
+          <a routerLink="/login" class="font-semibold text-slate-900 hover:underline">Sign In</a>
+        </p>
+      </div>
+    </div>
+  </div>
+</app-layout>

@@ -5,24 +5,25 @@ import com.example.Event.api.dto.request.AccessMessageRequest;
 import com.example.Event.api.dto.request.AccessRejectionRequest;
 import com.example.Event.api.dto.request.AccessStatusUpdateRequest;
 import com.example.Event.api.dto.response.AccessApprovalResponse;
-import com.example.Event.api.dto.response.AccessStatusUpdateResponse;
 import com.example.Event.api.dto.response.AccessRejectionResponse;
 import com.example.Event.api.dto.response.AccessRequestMutationResponse;
 import com.example.Event.api.dto.response.AccessRequestResponse;
 import com.example.Event.api.dto.response.AccessRequestsResponse;
 import com.example.Event.api.dto.response.AccessRevocationResponse;
 import com.example.Event.api.dto.response.AccessStatusResponse;
+import com.example.Event.api.dto.response.AccessStatusUpdateResponse;
+import com.example.Event.api.dto.response.EventInternalDTO;
+import com.example.Event.application.service.helper.EventAccessPersistenceHelper;
+import com.example.Event.application.service.interfaces.IEmailNotificationService;
 import com.example.Event.application.service.interfaces.IEventAccessService;
 import com.example.Event.application.service.interfaces.IEventActivityLogService;
 import com.example.Event.application.service.interfaces.IEventCollaboratorService;
 import com.example.Event.application.service.interfaces.IEventInternalService;
-import com.example.Event.application.service.interfaces.IEmailNotificationService;
 import com.example.Event.infrastructure.client.NotificationIntegrationService;
 import com.example.Event.infrastructure.client.UserIntegrationService;
 import com.example.Event.infrastructure.mapper.EventAccessMapper;
 import com.example.Event.infrastructure.persistence.document.EventAccessRequestDocument;
 import com.example.Event.infrastructure.persistence.document.EventActivityLogDocument;
-import com.example.Event.api.dto.response.EventInternalDTO;
 import com.example.Event.infrastructure.persistence.repository.EventAccessRequestRepository;
 import com.example.Event.shared.enums.AccessStatus;
 import com.example.Event.shared.enums.ApprovalDuration;
@@ -30,18 +31,23 @@ import com.example.Event.shared.enums.ApprovalStatus;
 import com.example.Event.shared.enums.EventVisibility;
 import com.example.Event.shared.exception.DomainValidationException;
 import com.example.Event.shared.exception.ForbiddenOperationException;
-import com.example.Event.shared.exception.ResourceNotFoundException;
+import com.example.Event.shared.util.PaginationPolicy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 @Slf4j
 @Service
@@ -52,8 +58,14 @@ public class EventAccessServiceImpl implements IEventAccessService {
     private static final ApprovalStatus STATUS_APPROVED = ApprovalStatus.APPROVED;
     private static final ApprovalStatus STATUS_REJECTED = ApprovalStatus.REJECTED;
     private static final ApprovalStatus STATUS_REVOKED = ApprovalStatus.REVOKED;
+    private static final int DEFAULT_ACCESS_REQUESTS_PAGE_SIZE = 50;
+    private static final Sort DEFAULT_ACCESS_REQUESTS_SORT =
+            Sort.by(Sort.Order.desc("requestedAt"), Sort.Order.asc("_id"));
+    private static final UserIntegrationService.UserProfile FALLBACK_PROFILE =
+            new UserIntegrationService.UserProfile("unknown", "User", null, null, null);
 
     private final EventAccessRequestRepository accessRequestRepository;
+    private final EventAccessPersistenceHelper persistenceHelper;
     private final NotificationIntegrationService notificationIntegrationService;
     private final IEmailNotificationService emailNotificationService;
     private final IEventInternalService eventService;
@@ -61,9 +73,9 @@ public class EventAccessServiceImpl implements IEventAccessService {
     private final UserIntegrationService userIntegrationService;
     private final EventAccessMapper accessMapper;
     private final IEventActivityLogService activityLogService;
+    private final PaginationPolicy paginationPolicy;
 
     @Override
-    @Transactional
     public AccessRequestMutationResponse requestAccess(
             String eventId,
             AccessMessageRequest request,
@@ -78,48 +90,81 @@ public class EventAccessServiceImpl implements IEventAccessService {
             throw new DomainValidationException("Access requests only allowed for PROTECTED events.");
         }
 
-        Optional<EventAccessRequestDocument> existingPendingRequest =
-                accessRequestRepository.findByEventIdAndRequesterUserIdAndStatus(eventId, userId, STATUS_PENDING);
-        if (existingPendingRequest.isPresent()) {
-            throw new DomainValidationException("You have already requested access to this event. Waiting for approval.");
+        Optional<EventAccessRequestDocument> existingRequest =
+                accessRequestRepository.findByEventIdAndRequesterUserId(eventId, userId);
+        String normalizedMsg = request != null ? request.normalizedMessage() : null;
+        if (existingRequest.isPresent()) {
+            EventAccessRequestDocument existing = existingRequest.get();
+            if (existing.getStatus() == STATUS_PENDING) {
+                throw new DomainValidationException("You have already requested access to this event. Waiting for approval.");
+            }
+            if (isApprovedAndActive(existing)) {
+                throw new DomainValidationException("You already have active access to this event.");
+            }
+            EventAccessRequestDocument reset = persistenceHelper.resetForReRequest(
+                    eventId, userId, normalizedMsg,
+                    "No prior access request found. Please make an initial request.");
+            sendAccessRequestNotifications(event, userId);
+            return accessMapper.toMutationResponse(reset, "Access request has been re-submitted to the event owner");
         }
 
-        EventAccessRequestDocument accessRequest = createAccessRequestDocument(
-                event,
-                userId,
-                request != null ? request.normalizedMessage() : null);
+        EventAccessRequestDocument newRequest = EventAccessRequestDocument.builder()
+                .eventId(event.id())
+                .requesterUserId(userId)
+                .message(normalizedMsg)
+                .status(STATUS_PENDING)
+                .requestedAt(Instant.now())
+                .build();
 
-        return accessMapper.toMutationResponse(accessRequest, "Access request has been sent to the event owner");
+        EventAccessRequestDocument saved;
+        try {
+            saved = persistenceHelper.saveNewAccessRequest(newRequest);
+        } catch (DuplicateKeyException ex) {
+            throw translateDuplicateAccessRequest(eventId, userId, ex);
+        }
+
+        sendAccessRequestNotifications(event, userId);
+        return accessMapper.toMutationResponse(saved, "Access request has been sent to the event owner");
     }
 
     @Override
     public AccessRequestsResponse listAccessRequests(String eventId, String userId) {
-        EventInternalDTO event = eventService.getEventById(eventId);
-        requireAccessRequestReviewer(event, userId, "Only event owner and authorized collaborators can view access requests");
+        return listAccessRequests(eventId, userId, null, null, null);
+    }
 
-        List<AccessRequestResponse> requests = accessRequestRepository.findByEventIdAndStatusInOrderByRequestedAtDesc(
-                        eventId,
-                        List.of(STATUS_PENDING, STATUS_APPROVED))
-                .stream()
-                .map(this::enrichAccessRequest)
-                .toList();
+    @Override
+    public AccessRequestsResponse listAccessRequests(String eventId, String userId, Integer page, Integer size) {
+        return listAccessRequests(eventId, userId, null, page, size);
+    }
 
-        return accessMapper.toRequestsResponse(eventId, requests);
+    @Override
+    public AccessRequestsResponse listAccessRequests(
+            String eventId, String userId, String status, Integer page, Integer size) {
+        Pageable effective = paginationPolicy.resolve(
+                page, size, DEFAULT_ACCESS_REQUESTS_PAGE_SIZE, DEFAULT_ACCESS_REQUESTS_SORT);
+        return listAccessRequestsPaged(eventId, userId, resolveAllowedStatuses(status), effective);
     }
 
     @Override
     public AccessRequestsResponse listAccessRequests(String eventId, String userId, Pageable pageable) {
+        Pageable effective = paginationPolicy.clamp(pageable, DEFAULT_ACCESS_REQUESTS_SORT);
+        return listAccessRequestsPaged(eventId, userId, List.of(STATUS_PENDING, STATUS_APPROVED), effective);
+    }
+
+    private AccessRequestsResponse listAccessRequestsPaged(
+            String eventId, String userId, List<ApprovalStatus> allowedStatuses, Pageable pageable) {
         EventInternalDTO event = eventService.getEventById(eventId);
         requireAccessRequestReviewer(event, userId, "Only event owner and authorized collaborators can view access requests");
 
-        Page<EventAccessRequestDocument> docPage = accessRequestRepository.findByEventIdAndStatusInOrderByRequestedAtDesc(
+        long pendingCount = accessRequestRepository.countByEventIdAndStatus(eventId, STATUS_PENDING);
+        long approvedCount = accessRequestRepository.countByEventIdAndStatus(eventId, STATUS_APPROVED);
+
+        Page<EventAccessRequestDocument> docPage = accessRequestRepository.findByEventIdAndStatusIn(
                 eventId,
-                List.of(STATUS_PENDING, STATUS_APPROVED),
+                allowedStatuses,
                 pageable);
 
-        List<AccessRequestResponse> requests = docPage.getContent().stream()
-                .map(this::enrichAccessRequest)
-                .toList();
+        List<AccessRequestResponse> requests = enrichAccessRequests(docPage.getContent());
 
         return accessMapper.toRequestsResponse(
                 eventId,
@@ -128,7 +173,22 @@ public class EventAccessServiceImpl implements IEventAccessService {
                 docPage.getSize(),
                 docPage.getTotalElements(),
                 docPage.getTotalPages(),
-                docPage.hasNext());
+                docPage.hasNext(),
+                pendingCount,
+                approvedCount);
+    }
+
+    private List<ApprovalStatus> resolveAllowedStatuses(String rawStatus) {
+        if (rawStatus == null || rawStatus.isBlank() || "ALL".equalsIgnoreCase(rawStatus.trim())) {
+            return List.of(STATUS_PENDING, STATUS_APPROVED);
+        }
+        String normalized = rawStatus.trim().toUpperCase();
+        return switch (normalized) {
+            case "PENDING" -> List.of(STATUS_PENDING);
+            case "APPROVED" -> List.of(STATUS_APPROVED);
+            default -> throw new DomainValidationException(
+                    "Invalid access request status filter. Allowed: ALL, PENDING, APPROVED");
+        };
     }
 
     @Override
@@ -143,24 +203,11 @@ public class EventAccessServiceImpl implements IEventAccessService {
         ApprovalDuration approvalDuration = request != null ? request.resolvedApprovalDuration() : ApprovalDuration.FOREVER;
         Instant accessExpiresAt = parseAccessExpiresAt(request);
 
-        EventAccessRequestDocument approved = approveRequestDocument(
-                eventId,
-                requestId,
-                userId,
-                approvalDuration,
-                accessExpiresAt);
+        EventAccessRequestDocument approved = persistenceHelper.approveRequest(
+                eventId, requestId, userId, approvalDuration, accessExpiresAt);
 
-        activityLogService.logActivity(EventActivityLogDocument.builder()
-                .eventId(eventId)
-                .eventTitle(event != null ? event.title() : "Event")
-                .ownerUserId(event != null ? event.ownerUserId() : userId)
-                .actorUserId(userId)
-                .actorName(userIntegrationService.getUserDisplayName(userId))
-                .actorRole("COLLABORATOR")
-                .actionType("GUEST_ADDED")
-                .details("Guest access approved for: " + userIntegrationService.getUserDisplayName(approved.getRequesterUserId()))
-                .timestamp(Instant.now())
-                .build());
+        sendAccessApprovedNotifications(event, approved.getRequesterUserId());
+        logGuestActivity(event, userId, approved.getRequesterUserId(), "GUEST_ADDED", "Guest access approved for: ");
 
         return accessMapper.toApprovalResponse(approved, approvalDuration, accessExpiresAt, "Access request approved");
     }
@@ -175,8 +222,9 @@ public class EventAccessServiceImpl implements IEventAccessService {
         requireAccessRequestReviewer(event, userId, "You don't have permission to reject access requests");
 
         String reason = request != null ? request.resolvedReason() : "Request denied";
-        EventAccessRequestDocument rejected = rejectRequestDocument(eventId, requestId, userId, reason);
+        EventAccessRequestDocument rejected = persistenceHelper.rejectRequest(eventId, requestId, userId, reason);
 
+        sendAccessRejectedNotifications(event, rejected.getRequesterUserId(), reason);
         return accessMapper.toRejectionResponse(rejected, "Access request rejected", reason);
     }
 
@@ -185,33 +233,15 @@ public class EventAccessServiceImpl implements IEventAccessService {
         EventInternalDTO event = eventService.getEventById(eventId);
         requireAccessRequestReviewer(event, userId, "You don't have permission to revoke access");
 
-        EventAccessRequestDocument accessRequest = findAccessRequest(requestId);
-        if (!eventId.equals(accessRequest.getEventId())) {
-            throw new DomainValidationException("Request does not belong to this event");
-        }
-        if (STATUS_APPROVED != accessRequest.getStatus()) {
-            throw new DomainValidationException("Only approved requests can be revoked");
-        }
+        EventAccessRequestDocument revoked = persistenceHelper.revokeRequest(eventId, requestId, userId);
 
-        revokeAccess(event, accessRequest.getRequesterUserId(), userId);
-
-        activityLogService.logActivity(EventActivityLogDocument.builder()
-                .eventId(eventId)
-                .eventTitle(event != null ? event.title() : "Event")
-                .ownerUserId(event != null ? event.ownerUserId() : userId)
-                .actorUserId(userId)
-                .actorName(userIntegrationService.getUserDisplayName(userId))
-                .actorRole("COLLABORATOR")
-                .actionType("GUEST_REMOVED")
-                .details("Guest access revoked for: " + userIntegrationService.getUserDisplayName(accessRequest.getRequesterUserId()))
-                .timestamp(Instant.now())
-                .build());
+        sendAccessRevokedNotifications(event, revoked.getRequesterUserId());
+        logGuestActivity(event, userId, revoked.getRequesterUserId(), "GUEST_REMOVED", "Guest access revoked for: ");
 
         return accessMapper.toRevocationResponse(STATUS_REVOKED, "Access revoked successfully");
     }
 
     @Override
-    @Transactional
     public AccessStatusUpdateResponse updateAccessStatus(
             String eventId,
             String requestId,
@@ -246,7 +276,6 @@ public class EventAccessServiceImpl implements IEventAccessService {
     }
 
     @Override
-    @Transactional
     public AccessRequestMutationResponse reRequestAccess(
             String eventId,
             AccessMessageRequest request,
@@ -257,22 +286,12 @@ public class EventAccessServiceImpl implements IEventAccessService {
             throw new DomainValidationException("Re-requests only allowed for PROTECTED events");
         }
 
-        EventAccessRequestDocument existing = accessRequestRepository.findByEventIdAndRequesterUserId(eventId, userId)
-                .orElseThrow(() -> new DomainValidationException("No prior access request found. Please make an initial request."));
+        String normalizedMsg = request != null ? request.normalizedMessage() : null;
+        EventAccessRequestDocument reRequest = persistenceHelper.resetForReRequest(
+                eventId, userId, normalizedMsg,
+                "No prior access request found. Please make an initial request.");
 
-        if (STATUS_PENDING == existing.getStatus()) {
-            throw new DomainValidationException("Your request is already pending approval");
-        }
-        if (STATUS_APPROVED == existing.getStatus() && isApprovedAndActive(existing)) {
-            throw new DomainValidationException("Your access is still active");
-        }
-
-        EventAccessRequestDocument reRequest = createReRequestDocument(
-                event,
-                existing,
-                userId,
-                request != null ? request.normalizedMessage() : null);
-
+        sendAccessRequestNotifications(event, userId);
         return accessMapper.toMutationResponse(
                 reRequest,
                 "Your access request has been re-submitted and is awaiting owner approval");
@@ -323,111 +342,43 @@ public class EventAccessServiceImpl implements IEventAccessService {
         }
     }
 
-    private EventAccessRequestDocument createAccessRequestDocument(EventInternalDTO event, String requesterUserId, String message) {
-        Optional<EventAccessRequestDocument> existing =
-                accessRequestRepository.findByEventIdAndRequesterUserId(event.id(), requesterUserId);
-
-        if (existing.isPresent()) {
-            if (STATUS_PENDING == existing.get().getStatus()) {
-                throw new DomainValidationException("You have already requested access to this event");
+    private DomainValidationException translateDuplicateAccessRequest(
+            String eventId, String userId, DuplicateKeyException ex) {
+        Optional<EventAccessRequestDocument> winner =
+                accessRequestRepository.findByEventIdAndRequesterUserId(eventId, userId);
+        if (winner.isPresent()) {
+            EventAccessRequestDocument doc = winner.get();
+            if (doc.getStatus() == STATUS_PENDING) {
+                return new DomainValidationException(
+                        "You have already requested access to this event. Waiting for approval.", ex);
             }
-            if (STATUS_APPROVED == existing.get().getStatus()) {
-                throw new DomainValidationException("You already have access to this event");
+            if (isApprovedAndActive(doc)) {
+                return new DomainValidationException("You already have active access to this event.", ex);
             }
         }
+        return new DomainValidationException("Your access request was updated concurrently. Please retry.", ex);
+    }
 
-        EventAccessRequestDocument request = EventAccessRequestDocument.builder()
+    private void logGuestActivity(
+            EventInternalDTO event, String actorUserId, String targetUserId, String actionType, String detailsPrefix) {
+        Set<String> lookupIds = new LinkedHashSet<>();
+        lookupIds.add(actorUserId);
+        lookupIds.add(targetUserId);
+        Map<String, UserIntegrationService.UserProfile> profiles = userIntegrationService.getUserProfiles(lookupIds);
+        String actorName = profiles.getOrDefault(actorUserId, FALLBACK_PROFILE).displayName();
+        String targetName = profiles.getOrDefault(targetUserId, FALLBACK_PROFILE).displayName();
+
+        activityLogService.logActivity(EventActivityLogDocument.builder()
                 .eventId(event.id())
-                .requesterUserId(requesterUserId)
-                .message(message)
-                .status(STATUS_PENDING)
-                .requestedAt(Instant.now())
-                .build();
-
-        EventAccessRequestDocument saved = accessRequestRepository.save(request);
-        sendAccessRequestNotifications(event, requesterUserId);
-        return saved;
-    }
-
-    private EventAccessRequestDocument approveRequestDocument(
-            String eventId,
-            String requestId,
-            String approverUserId,
-            ApprovalDuration approvalDuration,
-            Instant accessExpiresAt) {
-        EventAccessRequestDocument request = findAccessRequest(requestId);
-        if (!eventId.equals(request.getEventId())) {
-            throw new DomainValidationException("Request does not belong to this event");
-        }
-
-        request.setStatus(STATUS_APPROVED);
-        request.setApprovalDuration(approvalDuration);
-        request.setAccessExpiresAt(ApprovalDuration.UNTIL_DATE == approvalDuration ? accessExpiresAt : null);
-        request.setDecisionAt(Instant.now());
-        request.setDecidedByUserId(approverUserId);
-        request.setUpdatedAt(Instant.now());
-
-        EventAccessRequestDocument updated = accessRequestRepository.save(request);
-        EventInternalDTO event = eventService.getEventById(eventId);
-        sendAccessApprovedNotifications(event, request.getRequesterUserId());
-        return updated;
-    }
-
-    private EventAccessRequestDocument rejectRequestDocument(
-            String eventId,
-            String requestId,
-            String approverUserId,
-            String rejectionReason) {
-        EventAccessRequestDocument request = findAccessRequest(requestId);
-        if (!eventId.equals(request.getEventId())) {
-            throw new DomainValidationException("Request does not belong to this event");
-        }
-
-        request.setStatus(STATUS_REJECTED);
-        request.setRejectionReason(rejectionReason);
-        request.setDecisionAt(Instant.now());
-        request.setDecidedByUserId(approverUserId);
-        request.setUpdatedAt(Instant.now());
-
-        EventAccessRequestDocument updated = accessRequestRepository.save(request);
-        EventInternalDTO event = eventService.getEventById(eventId);
-        sendAccessRejectedNotifications(event, request.getRequesterUserId(), rejectionReason);
-        return updated;
-    }
-
-    private void revokeAccess(EventInternalDTO event, String requesterUserId, String revokerUserId) {
-        EventAccessRequestDocument request = accessRequestRepository.findByEventIdAndRequesterUserId(event.id(), requesterUserId)
-                .orElseThrow(() -> new ResourceNotFoundException("Request not found for user: " + requesterUserId));
-
-        Instant now = Instant.now();
-        request.setStatus(STATUS_REVOKED);
-        request.setAccessExpiresAt(now);
-        request.setRevokedAt(now);
-        request.setRevokedByUserId(revokerUserId);
-        request.setUpdatedAt(now);
-        accessRequestRepository.save(request);
-
-        sendAccessRevokedNotifications(event, requesterUserId);
-    }
-
-    private EventAccessRequestDocument createReRequestDocument(
-            EventInternalDTO event,
-            EventAccessRequestDocument request,
-            String requesterUserId,
-            String message) {
-        request.setStatus(STATUS_PENDING);
-        request.setRequestedAt(Instant.now());
-        request.setUpdatedAt(Instant.now());
-        request.setMessage(message);
-        request.setRejectionReason(null);
-        request.setDecisionAt(null);
-        request.setDecidedByUserId(null);
-        request.setRevokedAt(null);
-        request.setRevokedByUserId(null);
-
-        EventAccessRequestDocument saved = accessRequestRepository.save(request);
-        sendAccessRequestNotifications(event, requesterUserId);
-        return saved;
+                .eventTitle(event.title() != null ? event.title() : "Event")
+                .ownerUserId(event.ownerUserId())
+                .actorUserId(actorUserId)
+                .actorName(actorName)
+                .actorRole(actorUserId.equals(event.ownerUserId()) ? "OWNER" : "COLLABORATOR")
+                .actionType(actionType)
+                .details(detailsPrefix + targetName)
+                .timestamp(Instant.now())
+                .build());
     }
 
     private AccessStatusResponse approvedStatus(EventAccessRequestDocument accessRequest) {
@@ -466,11 +417,6 @@ public class EventAccessServiceImpl implements IEventAccessService {
         } catch (DateTimeParseException e) {
             throw new DomainValidationException("Invalid access expiration date", e);
         }
-    }
-
-    private EventAccessRequestDocument findAccessRequest(String requestId) {
-        return accessRequestRepository.findById(requestId)
-                .orElseThrow(() -> new ResourceNotFoundException("Request not found: " + requestId));
     }
 
     private void sendAccessRequestNotifications(EventInternalDTO event, String requesterUserId) {
@@ -539,8 +485,24 @@ public class EventAccessServiceImpl implements IEventAccessService {
         }
     }
 
-    private AccessRequestResponse enrichAccessRequest(EventAccessRequestDocument accessRequest) {
-        UserIntegrationService.UserProfile profile = userIntegrationService.getUserProfile(accessRequest.getRequesterUserId());
-        return accessMapper.toAccessRequestResponse(accessRequest, profile.displayName(), profile.avatarUrl());
+    private List<AccessRequestResponse> enrichAccessRequests(List<EventAccessRequestDocument> docs) {
+        if (docs == null || docs.isEmpty()) {
+            return List.of();
+        }
+        Set<String> requesterIds = new LinkedHashSet<>();
+        for (EventAccessRequestDocument doc : docs) {
+            if (doc.getRequesterUserId() != null && !doc.getRequesterUserId().isBlank()) {
+                requesterIds.add(doc.getRequesterUserId());
+            }
+        }
+        Map<String, UserIntegrationService.UserProfile> profiles =
+                requesterIds.isEmpty() ? Map.of() : userIntegrationService.getUserProfiles(requesterIds);
+        List<AccessRequestResponse> result = new ArrayList<>(docs.size());
+        for (EventAccessRequestDocument doc : docs) {
+            UserIntegrationService.UserProfile profile =
+                    profiles.getOrDefault(doc.getRequesterUserId(), FALLBACK_PROFILE);
+            result.add(accessMapper.toAccessRequestResponse(doc, profile.displayName(), profile.avatarUrl()));
+        }
+        return result;
     }
 }

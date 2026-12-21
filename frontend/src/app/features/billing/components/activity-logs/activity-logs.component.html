@@ -1,19 +1,23 @@
-<div class="space-y-6">
-  <app-activity-summary-strip
-    [selectedPill]="selectedPill()"
-    [summary]="summary()"
-    (pillChange)="setPill($event)" />
+<div class="flex flex-col gap-6 sm:gap-7">
+  <app-activity-summary-strip [summary]="summary()" />
 
   <app-activity-log-table
     [logs]="logs()"
+    [actors]="actors()"
     [searchQuery]="searchQuery()"
+    [selectedAction]="selectedAction()"
+    [selectedActorUserId]="selectedActorUserId()"
     [totalElements]="totalElements()"
     [isLoading]="isLoading()"
     [isLoadingMore]="isLoadingMore()"
+    [isExporting]="isExporting()"
     [hasMore]="hasMore()"
     [errorMessage]="errorMessage()"
     (searchChange)="onSearchInput($event)"
+    (actionChange)="onActionFilterChange($event)"
+    (actorChange)="onActorFilterChange($event)"
     (searchSubmit)="onSearch()"
+    (exportRequested)="exportCsv()"
     (retryRequested)="loadLogs(0, false)"
     (loadMoreRequested)="loadMore()" />
 </div>

@@ -6,6 +6,7 @@ import com.example.Billing.infrastructure.client.EventServiceClient;
 import com.example.Billing.infrastructure.client.MediaServiceClient;
 import com.example.Billing.infrastructure.client.UserIntegrationService;
 import com.example.Billing.infrastructure.client.dto.EventActivityLogDTO;
+import com.example.Billing.infrastructure.client.dto.EventInternalDetailDTO;
 import com.example.Billing.infrastructure.client.dto.MediaActivityEntryDTO;
 import com.example.Billing.infrastructure.client.dto.SpringPageDTO;
 import com.example.Billing.infrastructure.mapper.ActivityLogMapper;
@@ -16,10 +17,12 @@ import com.example.Billing.shared.util.BillingCalculator;
 import com.example.Billing.shared.util.PaginationUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import java.util.function.Function;
@@ -38,6 +41,10 @@ public class ActivityLogServiceImpl implements IActivityLogService {
     private static final int MEDIA_ACTIVITY_BATCH_SIZE = 200;
     private static final int MAX_ACTIVITY_PAGES = 20;
     private static final int EVENT_ACTIVITY_BATCH_SIZE = 100;
+    private static final int USER_EVENTS_BATCH_SIZE = 100;
+
+    @Value("${billing.event-service.max-user-event-pages:50}")
+    private int maxUserEventPages = 50;
 
     private static final Set<String> USER_IDENTITY_DETAIL_ACTIONS = Set.of(
             "COLLABORATOR_ADDED",
@@ -63,7 +70,9 @@ public class ActivityLogServiceImpl implements IActivityLogService {
             Instant endDate,
             Pageable pageable,
             String search,
-            String eventId) {
+            String eventId,
+            String action,
+            String actorUserId) {
 
         Pageable bounded = PaginationUtils.clamp(pageable, PaginationUtils.DEFAULT_PAGE_SIZE, PaginationUtils.MAX_PAGE_SIZE);
         String scopedEventId = (eventId != null && !eventId.isBlank()) ? eventId.trim() : null;
@@ -71,8 +80,8 @@ public class ActivityLogServiceImpl implements IActivityLogService {
         Instant periodEnd = endDate != null ? endDate : Instant.now();
         String pill = filterPill != null ? filterPill.trim().toUpperCase(Locale.ROOT) : "ALL";
 
-        log.info("Fetching Activity Logs | user: {} | pill: {} | eventId: {} | period: {} to {}",
-                userId, pill, scopedEventId, periodStart, periodEnd);
+        log.info("Fetching Activity Logs | user: {} | pill: {} | eventId: {} | action: {} | actorUserId: {} | period: {} to {}",
+                userId, pill, scopedEventId, action, actorUserId, periodStart, periodEnd);
 
         Map<String, String> eventTitles = loadEventTitles(userId);
         List<MediaActivityEntryDTO> mediaEntries = fetchMediaActivities(userId, periodStart, periodEnd, scopedEventId);
@@ -113,17 +122,24 @@ public class ActivityLogServiceImpl implements IActivityLogService {
             }
         }
 
+        List<ActivityLogResponse.ActorFilterOptionDTO> actors = extractActors(combinedItems);
+
         List<ActivityLogResponse.ActivityLogItemDTO> filtered = combinedItems.stream()
                 .filter(item -> matchesPill(item, pill))
+                .filter(item -> matchesAction(item, action))
+                .filter(item -> matchesActor(item, actorUserId))
                 .filter(item -> matchesSearch(item, search))
                 .sorted(Comparator.comparing(ActivityLogResponse.ActivityLogItemDTO::timestamp,
                         Comparator.nullsLast(Comparator.reverseOrder())))
                 .toList();
 
-        Page<ActivityLogResponse.ActivityLogItemDTO> pageResult = PaginationUtils.toPage(filtered, bounded);
+        List<ActivityLogResponse.ActivityLogItemDTO> grouped = groupBulkMediaActivities(filtered);
+
+        Page<ActivityLogResponse.ActivityLogItemDTO> pageResult = PaginationUtils.toPage(grouped, bounded);
         return ActivityLogResponse.builder()
                 .summary(summaryAcc.build())
                 .logs(pageResult.getContent())
+                .actors(actors)
                 .totalPages(Math.max(1, pageResult.getTotalPages()))
                 .totalElements(pageResult.getTotalElements())
                 .currentPage(pageResult.getNumber())
@@ -156,16 +172,19 @@ public class ActivityLogServiceImpl implements IActivityLogService {
     private Map<String, String> loadEventTitles(String userId) {
         Map<String, String> titles = new HashMap<>();
         try {
-            List<Map<String, Object>> events = eventServiceClient.getUserEvents(userId);
-            if (events != null) {
-                for (Map<String, Object> ev : events) {
-                    Object idObj = ev.get("id");
-                    if (idObj instanceof String eId && !eId.isBlank()) {
-                        Object titleObj = ev.get("title");
-                        titles.put(eId, titleObj instanceof String t && !t.isBlank() ? t : "Event " + eId);
-                    }
+            List<EventInternalDetailDTO> events = SpringPageDTO.fetchAllPagesStrict(
+                    maxUserEventPages,
+                    "user events",
+                    page -> eventServiceClient.getUserEvents(userId, page, USER_EVENTS_BATCH_SIZE));
+            for (EventInternalDetailDTO ev : events) {
+                if (ev != null && ev.id() != null && !ev.id().isBlank()) {
+                    titles.put(ev.id(), ev.resolvedTitle());
                 }
             }
+        } catch (IllegalStateException ex) {
+            log.error("Truncated user events fetch for activity titles (user {}): {}", userId, ex.getMessage());
+            throw new BillingProcessingException(
+                    "User event history exceeded configured fetch limit; unable to load complete event labels", ex);
         } catch (Exception ex) {
             log.warn("Could not query user events for titles: {}", ex.getMessage());
         }
@@ -216,6 +235,155 @@ public class ActivityLogServiceImpl implements IActivityLogService {
             case "PROFILE_PICTURES", "PROFILE_PICTURE", "PROFILE_AVATAR" -> "PROFILE_PICTURES".equalsIgnoreCase(item.category());
             default -> true;
         };
+    }
+
+    private List<ActivityLogResponse.ActorFilterOptionDTO> extractActors(List<ActivityLogResponse.ActivityLogItemDTO> items) {
+        Map<String, String> byId = new LinkedHashMap<>();
+        for (ActivityLogResponse.ActivityLogItemDTO item : items) {
+            if (item.actorUserId() != null && !item.actorUserId().isBlank()) {
+                byId.putIfAbsent(item.actorUserId(),
+                        item.actorName() != null && !item.actorName().isBlank() ? item.actorName() : "Sangrah User");
+            }
+        }
+        return byId.entrySet().stream()
+                .map(e -> ActivityLogResponse.ActorFilterOptionDTO.builder()
+                        .userId(e.getKey())
+                        .displayName(e.getValue())
+                        .build())
+                .sorted(Comparator.comparing(ActivityLogResponse.ActorFilterOptionDTO::displayName,
+                        Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)))
+                .toList();
+    }
+
+    private boolean matchesAction(ActivityLogResponse.ActivityLogItemDTO item, String actionFilter) {
+        if (actionFilter == null || actionFilter.isBlank() || "ALL".equalsIgnoreCase(actionFilter.trim())) {
+            return true;
+        }
+        String normalized = actionFilter.trim().toUpperCase(Locale.ROOT);
+        String act = item.action() != null ? item.action().toUpperCase(Locale.ROOT) : "";
+        return switch (normalized) {
+            case "UPLOADS", "UPLOAD" -> act.contains("UPLOAD");
+            case "DELETIONS", "DELETE" -> act.contains("DELETE");
+            case "COLLABORATORS", "COLLABORATOR" -> act.contains("COLLABORATOR") || act.contains("GUEST") || act.contains("ACCESS");
+            case "PERMISSIONS", "SETTINGS" -> act.contains("PERMISSION") || act.contains("SETTING") || act.contains("EVENT_UPDATED");
+            case "COVERS", "COVER", "EVENT_COVER", "EVENT_COVERS" ->
+                    act.contains("COVER") || "EVENT_COVER".equalsIgnoreCase(item.classificationTag());
+            case "GALLERY" -> "GALLERY".equalsIgnoreCase(item.category());
+            case "EVENTS", "EVENT" -> "EVENTS".equalsIgnoreCase(item.category());
+            case "PROFILE", "PROFILES", "PROFILE_PICTURES", "PROFILE_PICTURE", "PROFILE_AVATAR" ->
+                    "PROFILE_PICTURES".equalsIgnoreCase(item.category())
+                            || "PROFILE_PICTURE".equalsIgnoreCase(item.category())
+                            || "PROFILE_PICTURE".equalsIgnoreCase(item.classificationTag())
+                            || act.contains("PROFILE");
+            default -> act.equals(normalized) || act.contains(normalized);
+        };
+    }
+
+    private boolean matchesActor(ActivityLogResponse.ActivityLogItemDTO item, String actorUserId) {
+        if (actorUserId == null || actorUserId.isBlank() || "ALL".equalsIgnoreCase(actorUserId.trim())) {
+            return true;
+        }
+        return actorUserId.trim().equals(item.actorUserId());
+    }
+
+    private List<ActivityLogResponse.ActivityLogItemDTO> groupBulkMediaActivities(
+            List<ActivityLogResponse.ActivityLogItemDTO> sortedItems) {
+        if (sortedItems == null || sortedItems.size() <= 1) {
+            return sortedItems != null ? sortedItems : List.of();
+        }
+        List<ActivityLogResponse.ActivityLogItemDTO> grouped = new ArrayList<>();
+        int idx = 0;
+        while (idx < sortedItems.size()) {
+            ActivityLogResponse.ActivityLogItemDTO seed = sortedItems.get(idx);
+            if (!isGroupableMediaAction(seed)) {
+                grouped.add(seed);
+                idx++;
+                continue;
+            }
+            List<ActivityLogResponse.ActivityLogItemDTO> cluster = new ArrayList<>();
+            cluster.add(seed);
+            int nextIdx = idx + 1;
+            while (nextIdx < sortedItems.size() && canMergeIntoCluster(seed, sortedItems.get(nextIdx))) {
+                cluster.add(sortedItems.get(nextIdx));
+                nextIdx++;
+            }
+            if (cluster.size() == 1) {
+                grouped.add(seed);
+            } else {
+                grouped.add(mergeCluster(cluster));
+            }
+            idx = nextIdx;
+        }
+        return grouped;
+    }
+
+    private boolean isGroupableMediaAction(ActivityLogResponse.ActivityLogItemDTO item) {
+        if (item.action() == null || item.mediaId() == null || item.mediaId().isBlank()) {
+            return false;
+        }
+        String act = item.action().toUpperCase(Locale.ROOT);
+        return "UPLOAD".equals(act) || "MEDIA_UPLOADED".equals(act)
+                || "DELETE".equals(act) || "PERMANENT_DELETE".equals(act);
+    }
+
+    private boolean canMergeIntoCluster(
+            ActivityLogResponse.ActivityLogItemDTO seed,
+            ActivityLogResponse.ActivityLogItemDTO candidate) {
+        if (!isGroupableMediaAction(candidate)) {
+            return false;
+        }
+        if (!Objects.equals(seed.action(), candidate.action())
+                || !Objects.equals(seed.category(), candidate.category())
+                || !Objects.equals(seed.eventOrAlbum(), candidate.eventOrAlbum())
+                || !Objects.equals(seed.actorUserId(), candidate.actorUserId())) {
+            return false;
+        }
+        if (seed.timestamp() == null || candidate.timestamp() == null) {
+            return false;
+        }
+        return Math.abs(Duration.between(seed.timestamp(), candidate.timestamp()).getSeconds()) <= 120L;
+    }
+
+    private ActivityLogResponse.ActivityLogItemDTO mergeCluster(List<ActivityLogResponse.ActivityLogItemDTO> cluster) {
+        ActivityLogResponse.ActivityLogItemDTO first = cluster.get(0);
+        long totalDelta = 0L;
+        List<String> previewIds = new ArrayList<>();
+        for (ActivityLogResponse.ActivityLogItemDTO item : cluster) {
+            totalDelta += item.sizeDeltaBytes() != null ? item.sizeDeltaBytes() : 0L;
+            if (previewIds.size() < 4 && item.mediaId() != null && !item.mediaId().isBlank()) {
+                previewIds.add(item.mediaId());
+            }
+        }
+        int count = cluster.size();
+        String verb = first.action() != null && first.action().contains("DELETE")
+                ? ("PERMANENT_DELETE".equalsIgnoreCase(first.action()) ? "Permanently purged" : "Deleted")
+                : "Uploaded";
+        String target = first.eventOrAlbum() != null ? first.eventOrAlbum() : "Gallery";
+        String groupedFileName = first.fileName() != null
+                ? first.fileName() + " (+" + (count - 1) + " more)"
+                : count + " files";
+        String details = verb + " " + count + " files in " + target;
+
+        return ActivityLogResponse.ActivityLogItemDTO.builder()
+                .id(first.id())
+                .action(first.action())
+                .fileName(groupedFileName)
+                .mediaType(first.mediaType())
+                .category(first.category())
+                .classificationTag(first.classificationTag())
+                .eventOrAlbum(first.eventOrAlbum())
+                .role(first.role())
+                .sizeDeltaBytes(totalDelta)
+                .storageChangeBytes(totalDelta)
+                .timestamp(first.timestamp())
+                .actorUserId(first.actorUserId())
+                .actorName(first.actorName())
+                .actorAvatarUrl(first.actorAvatarUrl())
+                .mediaId(first.mediaId())
+                .mediaPreviewIds(previewIds)
+                .mediaAffectedCount(count)
+                .details(details)
+                .build();
     }
 
     private boolean matchesSearch(ActivityLogResponse.ActivityLogItemDTO item, String search) {
@@ -336,6 +504,8 @@ public class ActivityLogServiceImpl implements IActivityLogService {
                     .totalUploadsBytes(totalUploadsBytes)
                     .totalDeletionsCount(totalDeletionsCount)
                     .totalDeletionsFreedBytes(totalDeletionsFreedBytes)
+                    .storageChangeBytes(totalUploadsBytes - totalDeletionsFreedBytes)
+                    .totalActionsCount(totalUploadsCount + totalDeletionsCount + eventsActivitiesCount)
                     .galleryFilesCount(galleryFilesCount)
                     .galleryFilesBytes(galleryFilesBytes)
                     .eventsActivitiesCount(eventsActivitiesCount)

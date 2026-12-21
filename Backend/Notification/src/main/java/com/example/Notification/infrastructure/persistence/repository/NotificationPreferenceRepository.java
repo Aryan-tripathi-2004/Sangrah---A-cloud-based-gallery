@@ -9,4 +9,6 @@ import java.util.Optional;
 @Repository
 public interface NotificationPreferenceRepository extends MongoRepository<NotificationPreferenceDocument, String> {
     Optional<NotificationPreferenceDocument> findByUserId(String userId);
+
+    long deleteAllByUserId(String userId);
 }

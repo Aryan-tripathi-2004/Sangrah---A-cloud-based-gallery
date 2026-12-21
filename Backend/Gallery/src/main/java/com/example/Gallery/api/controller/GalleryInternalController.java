@@ -26,4 +26,11 @@ public class GalleryInternalController {
         galleryMediaService.restoreMedia(mediaId, userId);
         return ResponseEntity.ok().build();
     }
+
+    @DeleteMapping("/user/{userId}")
+    @Operation(summary = "Purge all Gallery metadata for permanently deleted user account")
+    public ResponseEntity<Void> purgeUserGalleryData(@PathVariable String userId) {
+        galleryMediaService.purgeUserGalleryData(userId);
+        return ResponseEntity.noContent().build();
+    }
 }

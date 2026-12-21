@@ -4,9 +4,11 @@ import com.example.Event.infrastructure.persistence.document.EventMediaApprovalD
 import com.example.Event.shared.enums.ApprovalStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.mongodb.repository.Aggregation;
 import org.springframework.data.mongodb.repository.MongoRepository;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -27,6 +29,9 @@ public interface EventMediaApprovalRepository extends MongoRepository<EventMedia
     List<EventMediaApprovalDocument> findByEventId(String eventId);
 
     List<EventMediaApprovalDocument> findByEventIdAndDeletedAtIsNull(String eventId);
+
+    Optional<EventMediaApprovalDocument> findFirstByEventIdAndSourceMediaIdAndDeletedAtIsNull(
+            String eventId, String sourceMediaId);
 
     // Paginated find all approvals for an event
     Page<EventMediaApprovalDocument> findByEventId(String eventId, Pageable pageable);
@@ -51,6 +56,10 @@ public interface EventMediaApprovalRepository extends MongoRepository<EventMedia
 
     Page<EventMediaApprovalDocument> findByEventIdAndStatusAndDeletedAtIsNullOrderByCreatedAtDesc(String eventId, ApprovalStatus status, Pageable pageable);
 
+    // Paginated profile feed query across accessible event IDs in chronological order
+    Page<EventMediaApprovalDocument> findByEventIdInAndStatusAndDeletedAtIsNullOrderByCreatedAtDesc(
+            Collection<String> eventIds, ApprovalStatus status, Pageable pageable);
+
     // Count approvals by status for badge counts across all pages
     long countByEventIdAndStatus(String eventId, ApprovalStatus status);
 
@@ -60,8 +69,44 @@ public interface EventMediaApprovalRepository extends MongoRepository<EventMedia
 
     long countByEventIdAndDeletedAtIsNull(String eventId);
 
+    long countByEventIdInAndStatusAndDeletedAtIsNull(Collection<String> eventIds, ApprovalStatus status);
+
+    long countByEventIdInAndStatusInAndReviewedAtIsNotNull(
+            Collection<String> eventIds, Collection<ApprovalStatus> statuses);
+
+    List<EventMediaApprovalDocument> findByEventIdInAndStatusInAndReviewedAtIsNotNullOrderByReviewedAtDesc(
+            Collection<String> eventIds, Collection<ApprovalStatus> statuses, Pageable pageable);
+
+    record EventMediaTypeCountProjection(String eventId, String mediaType, String mimeType, long count) {}
+
+    record MediaEventLinkProjection(String mediaId, String eventId) {}
+
+    @Aggregation(pipeline = {
+            "{ '$match': { 'mediaId': { '$in': ?0 }, 'status': ?1, 'deletedAt': null } }",
+            "{ '$project': { '_id': 0, 'mediaId': 1, 'eventId': 1 } }"
+    })
+    List<MediaEventLinkProjection> findActiveEventLinksByMediaIds(Collection<String> mediaIds, ApprovalStatus status);
+
+    @Aggregation(pipeline = {
+            "{ '$match': { 'eventId': { '$in': ?0 }, 'status': ?1, 'deletedAt': null } }",
+            "{ '$group': { '_id': { 'eventId': '$eventId', 'mediaType': '$mediaType', 'mimeType': '$mimeType' }, 'count': { '$sum': 1 } } }",
+            "{ '$project': { '_id': 0, 'eventId': '$_id.eventId', 'mediaType': '$_id.mediaType', 'mimeType': '$_id.mimeType', 'count': 1 } }"
+    })
+    List<EventMediaTypeCountProjection> countActiveMediaBreakdownByEventIds(Collection<String> eventIds, ApprovalStatus status);
+
+    @Aggregation(pipeline = {
+            "{ '$match': { 'eventId': { '$in': ?0 }, 'status': ?1, 'deletedWithEvent': true } }",
+            "{ '$group': { '_id': { 'eventId': '$eventId', 'mediaType': '$mediaType', 'mimeType': '$mimeType' }, 'count': { '$sum': 1 } } }",
+            "{ '$project': { '_id': 0, 'eventId': '$_id.eventId', 'mediaType': '$_id.mediaType', 'mimeType': '$_id.mimeType', 'count': 1 } }"
+    })
+    List<EventMediaTypeCountProjection> countDeletedWithEventMediaBreakdownByEventIds(Collection<String> eventIds, ApprovalStatus status);
+
     // Delete approvals for a media (if media is deleted)
     void deleteByMediaId(String mediaId);
+
+    void deleteAllByEventId(String eventId);
+
+    List<EventMediaApprovalDocument> findByEventIdAndDeletedAtIsNotNull(String eventId);
 
     List<EventMediaApprovalDocument> findByMediaId(String mediaId);
 }

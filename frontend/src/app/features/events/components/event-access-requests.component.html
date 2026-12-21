@@ -1,133 +1,187 @@
-<div class="space-y-6">
-  <h2 class="text-2xl font-bold">Access Requests</h2>
+<div class="space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h3 class="text-base font-semibold text-[#0f172a]">Access Requests</h3>
+      <p class="text-xs text-[#64748b]">Approve or deny access to this protected event.</p>
+    </div>
 
-  <!-- Request Tabs -->
-  <div class="flex gap-3">
-    <button
-      (click)="filterStatus = 'PENDING'"
-      [class.bg-blue-600]="filterStatus === 'PENDING'"
-      [class.bg-slate-700]="filterStatus !== 'PENDING'"
-      class="px-4 py-2 rounded-lg font-medium transition">
-      ⏳ Pending ({{ getPendingCount() }})
-    </button>
-    <button
-      (click)="filterStatus = 'APPROVED'"
-      [class.bg-blue-600]="filterStatus === 'APPROVED'"
-      [class.bg-slate-700]="filterStatus !== 'APPROVED'"
-      class="px-4 py-2 rounded-lg font-medium transition">
-      ✅ Approved ({{ getApprovedCount() }})
-    </button>
+    <div class="flex rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-1">
+      <button
+        type="button"
+        (click)="switchTab('PENDING')"
+        class="cursor-pointer rounded-lg px-3.5 py-1.5 text-xs font-semibold transition"
+        [class.bg-[#0f172a]]="filterStatus() === 'PENDING'"
+        [class.text-white]="filterStatus() === 'PENDING'"
+        [class.text-[#64748b]]="filterStatus() !== 'PENDING'"
+      >
+        Pending ({{ pendingCount() }})
+      </button>
+      <button
+        type="button"
+        (click)="switchTab('APPROVED')"
+        class="cursor-pointer rounded-lg px-3.5 py-1.5 text-xs font-semibold transition"
+        [class.bg-[#0f172a]]="filterStatus() === 'APPROVED'"
+        [class.text-white]="filterStatus() === 'APPROVED'"
+        [class.text-[#64748b]]="filterStatus() !== 'APPROVED'"
+      >
+        Approved ({{ approvedCount() }})
+      </button>
+    </div>
   </div>
 
-  <!-- Request List -->
-  @if (getFilteredRequests().length > 0) {
+  @if (loading()) {
+    <div class="rounded-2xl border border-[#e2e8f0] bg-[#f8fafc] p-8 text-center">
+      <p class="text-xs font-medium text-[#64748b]">Loading {{ filterStatus().toLowerCase() }} access requests…</p>
+    </div>
+  } @else if (filteredRequests().length === 0) {
+    <div class="rounded-2xl border border-dashed border-[#cbd5e1] bg-[#f8fafc] p-8 text-center">
+      <p class="text-sm font-semibold text-[#0f172a]">No {{ filterStatus().toLowerCase() }} access requests loaded</p>
+      <p class="mt-1 text-xs text-[#64748b]">Requests from prospective guests will appear here.</p>
+    </div>
+  } @else {
     <div class="space-y-3">
-      @for (req of getFilteredRequests(); track req) {
-        <div class="bg-slate-800/30 border border-slate-700/50 rounded-lg p-4">
-          <div class="flex items-start justify-between mb-3">
+      @for (req of filteredRequests(); track req.requestId) {
+        <div class="rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-xs">
+          <div class="flex flex-wrap items-start justify-between gap-3">
             <div class="flex items-center gap-3">
               <app-user-avatar
                 [name]="req.displayName || 'Requester'"
                 [avatarUrl]="req.avatarUrl"
-                size="lg"
+                size="md"
                 tone="slate"
-                [decorative]="true" />
+                [decorative]="true"
+              />
               <div>
-                <p class="font-semibold">{{ req.displayName || 'User' }}</p>
-                <p class="text-sm text-slate-400">Requested: {{ req.requestedAt | date:'short' }}</p>
+                <p class="text-sm font-semibold text-[#0f172a]">{{ req.displayName || 'Guest User' }}</p>
+                <p class="text-xs text-[#64748b]">Requested {{ req.requestedAt | date:'medium' }}</p>
               </div>
             </div>
+
             <span
-              [ngClass]="req.status === 'PENDING' ? 'bg-yellow-500/20 text-yellow-400' : 'bg-green-500/20 text-green-400'"
-              class="px-3 py-1 rounded text-xs font-semibold">
+              class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+              [class.bg-amber-50]="req.status === 'PENDING'"
+              [class.text-amber-700]="req.status === 'PENDING'"
+              [class.bg-emerald-50]="req.status === 'APPROVED'"
+              [class.text-emerald-700]="req.status === 'APPROVED'"
+            >
               {{ req.status }}
             </span>
           </div>
+
           @if (req.message) {
-            <p class="text-slate-300 text-sm mb-4 italic border-l-2 border-slate-600 pl-3">
+            <p class="mt-3 rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3.5 py-2.5 text-xs italic text-[#334155]">
               "{{ req.message }}"
             </p>
           }
+
           @if (req.status === 'PENDING') {
-            <div class="flex gap-3">
+            <div class="mt-4 flex flex-wrap gap-2">
               <button
+                type="button"
                 (click)="openApproveForm(req.requestId)"
-                [disabled]="processingId === req.requestId"
-                class="flex-1 bg-green-600 hover:bg-green-700 disabled:bg-slate-600 px-4 py-2 rounded font-semibold text-sm transition">
-                {{ processingId === req.requestId ? '⏳' : '✅ Approve' }}
+                [disabled]="processingId() === req.requestId"
+                class="cursor-pointer rounded-xl bg-[#0f172a] px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+              >
+                Approve
               </button>
               <button
+                type="button"
                 (click)="openRejectForm(req.requestId)"
-                [disabled]="processingId === req.requestId"
-                class="flex-1 bg-red-600 hover:bg-red-700 disabled:bg-slate-600 px-4 py-2 rounded font-semibold text-sm transition">
-                {{ processingId === req.requestId ? '⏳' : '❌ Reject' }}
+                [disabled]="processingId() === req.requestId"
+                class="cursor-pointer rounded-xl border border-red-200 bg-white px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+              >
+                Reject
               </button>
             </div>
           }
-          <!-- Revoke for approved requests -->
+
           @if (req.status === 'APPROVED') {
-            <div class="flex gap-3">
+            <div class="mt-4 flex items-center justify-between gap-3">
+              <span class="text-xs text-[#64748b]">
+                @if (req.accessExpiresAt) {
+                  Expires {{ req.accessExpiresAt | date:'mediumDate' }}
+                } @else {
+                  Permanent access
+                }
+              </span>
               <button
-                (click)="openRevoke(req.requestId)"
-                [disabled]="processingId === req.requestId"
-                class="flex-1 bg-red-600 hover:bg-red-700 disabled:bg-slate-600 px-4 py-2 rounded font-semibold text-sm transition">
-                {{ processingId === req.requestId ? '⏳' : '🚫 Revoke Access' }}
+                type="button"
+                (click)="promptRevoke(req.requestId)"
+                [disabled]="processingId() === req.requestId"
+                class="cursor-pointer rounded-xl border border-red-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+              >
+                Revoke Access
               </button>
             </div>
           }
-          <!-- Approve Form -->
-          @if (approveFormId === req.requestId) {
-            <div class="mt-4 p-3 bg-slate-800 rounded border border-green-500/30">
-              <p class="text-sm mb-3">Choose access duration:</p>
-              <div class="space-y-2 mb-3">
-                <label class="flex items-center gap-2">
-                  <input type="radio" [(ngModel)]="approveDuration" value="FOREVER" class="w-4 h-4">
-                  <span>Forever (no expiration)</span>
+
+          @if (approveFormId() === req.requestId) {
+            <div class="mt-4 rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-4 space-y-3">
+              <p class="text-xs font-semibold text-[#0f172a]">Access Duration</p>
+              <div class="space-y-2 text-xs text-[#334155]">
+                <label class="flex cursor-pointer items-center gap-2">
+                  <input type="radio" [ngModel]="approveDuration()" (ngModelChange)="approveDuration.set($event)" value="FOREVER" class="h-4 w-4 accent-[#0f172a]" />
+                  Forever (no expiration)
                 </label>
-                <label class="flex items-center gap-2">
-                  <input type="radio" [(ngModel)]="approveDuration" value="UNTIL_DATE" class="w-4 h-4">
-                  <span>Until a specific date:</span>
+                <label class="flex cursor-pointer items-center gap-2">
+                  <input type="radio" [ngModel]="approveDuration()" (ngModelChange)="approveDuration.set($event)" value="UNTIL_DATE" class="h-4 w-4 accent-[#0f172a]" />
+                  Until a specific date
                 </label>
-                @if (approveDuration === 'UNTIL_DATE') {
+                @if (approveDuration() === 'UNTIL_DATE') {
                   <input
                     type="date"
-                    [(ngModel)]="approveUntilDate"
-                    [attr.min]="minDate"
-                    class="w-full bg-slate-700 rounded p-2 text-white mt-2 border border-slate-600">
+                    [ngModel]="approveUntilDate()"
+                    (ngModelChange)="approveUntilDate.set($event)"
+                    [attr.min]="minDate()"
+                    class="mt-1 w-full rounded-xl border border-[#e2e8f0] bg-white px-3 py-2 text-xs text-[#0f172a] sm:max-w-xs"
+                  />
                 }
               </div>
-              <div class="flex gap-2">
+              <div class="flex justify-end gap-2">
                 <button
-                  (click)="confirmApprove(req.requestId)"
-                  class="flex-1 bg-green-600 hover:bg-green-700 py-2 rounded text-sm font-semibold transition">
-                  Confirm Approval
+                  type="button"
+                  (click)="approveFormId.set(null)"
+                  class="cursor-pointer rounded-lg border border-[#e2e8f0] bg-white px-3 py-1.5 text-xs font-medium text-[#334155]"
+                >
+                  Cancel
                 </button>
                 <button
-                  (click)="approveFormId = null"
-                  class="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded text-sm transition">
-                  Cancel
+                  type="button"
+                  (click)="confirmApprove(req.requestId)"
+                  [disabled]="processingId() === req.requestId"
+                  class="cursor-pointer rounded-lg bg-[#0f172a] px-3.5 py-1.5 text-xs font-semibold text-white"
+                >
+                  Confirm Approval
                 </button>
               </div>
             </div>
           }
-          <!-- Reject Form -->
-          @if (rejectFormId === req.requestId) {
-            <div class="mt-4 p-3 bg-slate-800 rounded border border-red-500/30">
+
+          @if (rejectFormId() === req.requestId) {
+            <div class="mt-4 rounded-xl border border-red-200 bg-red-50/40 p-4 space-y-3">
+              <p class="text-xs font-semibold text-red-800">Optional Reason for Rejection</p>
               <textarea
-                [(ngModel)]="rejectionReason"
-                placeholder="Reason for rejection (optional)"
-                class="w-full bg-slate-700 rounded p-2 text-white text-sm mb-2 border border-slate-600">
-              </textarea>
-              <div class="flex gap-2">
+                [ngModel]="rejectionReason()"
+                (ngModelChange)="rejectionReason.set($event)"
+                rows="2"
+                placeholder="Optional note..."
+                class="w-full resize-none rounded-xl border border-[#e2e8f0] bg-white p-2.5 text-xs text-[#0f172a] outline-none focus:border-[#0f172a]"
+              ></textarea>
+              <div class="flex justify-end gap-2">
                 <button
-                  (click)="confirmReject(req.requestId)"
-                  class="flex-1 bg-red-600 hover:bg-red-700 py-2 rounded text-sm font-semibold transition">
-                  Confirm Reject
+                  type="button"
+                  (click)="rejectFormId.set(null)"
+                  class="cursor-pointer rounded-lg border border-[#e2e8f0] bg-white px-3 py-1.5 text-xs font-medium text-[#334155]"
+                >
+                  Cancel
                 </button>
                 <button
-                  (click)="rejectFormId = null"
-                  class="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded text-sm transition">
-                  Cancel
+                  type="button"
+                  (click)="confirmReject(req.requestId)"
+                  [disabled]="processingId() === req.requestId"
+                  class="cursor-pointer rounded-lg bg-red-600 px-3.5 py-1.5 text-xs font-semibold text-white"
+                >
+                  Confirm Reject
                 </button>
               </div>
             </div>
@@ -137,10 +191,26 @@
     </div>
   }
 
-  <!-- Empty State -->
-  @if (getFilteredRequests().length === 0) {
-    <div class="text-center py-8">
-      <p class="text-slate-400">No {{ filterStatus }} requests</p>
+  @if (hasMore()) {
+    <div class="flex justify-center pt-2">
+      <button
+        type="button"
+        (click)="loadMore()"
+        [disabled]="loadingMore()"
+        class="cursor-pointer rounded-xl border border-[#e2e8f0] bg-white px-4 py-2 text-xs font-semibold text-[#0f172a] hover:bg-[#f8fafc] disabled:opacity-50"
+      >
+        {{ loadingMore() ? 'Loading…' : 'Load More (' + filteredRequests().length + ' of ' + totalElements() + ')' }}
+      </button>
     </div>
   }
 </div>
+
+<app-confirm-dialog
+  [open]="!!pendingRevokeId()"
+  title="Revoke event access?"
+  message="This person will no longer be able to view or upload to this protected event."
+  confirmLabel="Revoke Access"
+  [destructive]="true"
+  (confirmed)="confirmRevoke()"
+  (cancelled)="pendingRevokeId.set(null)"
+></app-confirm-dialog>

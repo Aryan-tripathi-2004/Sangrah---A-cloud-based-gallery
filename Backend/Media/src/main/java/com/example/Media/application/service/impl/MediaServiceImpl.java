@@ -1,5 +1,6 @@
 package com.example.Media.application.service.impl;
 
+import com.example.Media.api.dto.response.BulkPermanentDeleteResponse;
 import com.example.Media.api.dto.response.HealthResponse;
 import com.example.Media.api.dto.response.MediaDeleteResponse;
 import com.example.Media.api.dto.response.MediaResponse;
@@ -148,6 +149,11 @@ public class MediaServiceImpl implements IMediaService {
     }
 
     @Override
+    public BulkPermanentDeleteResponse permanentlyDeleteMediaBulk(List<String> mediaIds, String userId, String role) {
+        return lifecycleService.permanentlyDeleteBulk(mediaIds, userId, role);
+    }
+
+    @Override
     public void reclassifyMedia(String mediaId, MediaDomain domain, String entityRefId, String entityName,
                                 ClassificationTag classificationTag, String ownerUserId) {
         lifecycleService.reclassify(mediaId, domain, entityRefId, entityName, classificationTag, ownerUserId);
@@ -170,6 +176,26 @@ public class MediaServiceImpl implements IMediaService {
                 ? mediaRepository.findByUserIdAndDomainAndDeletedAtIsNull(userId, domain.normalizeForPersistence(), pageable)
                 : mediaRepository.findByUserIdAndDeletedAtIsNull(userId, pageable);
         return page.map(mediaMapper::toResponse);
+    }
+
+    @Override
+    public MediaResponse cloneMediaInternal(
+            String sourceMediaId,
+            String targetUserId,
+            MediaDomain targetDomain,
+            String targetEntityRefId,
+            String targetEntityName,
+            ClassificationTag requestedTag,
+            String uploaderUserId,
+            String uploaderName,
+            UploaderRole uploaderRole) {
+        return lifecycleService.cloneMedia(sourceMediaId, targetUserId, targetDomain, targetEntityRefId,
+                targetEntityName, requestedTag, uploaderUserId, uploaderName, uploaderRole);
+    }
+
+    @Override
+    public long purgeAllUserMediaInternal(String userId) {
+        return lifecycleService.purgeAllUserMedia(userId);
     }
 
     @Override

@@ -6,13 +6,15 @@ import com.example.Media.infrastructure.persistence.document.MediaDocument;
 import com.example.Media.shared.enums.ClassificationTag;
 import com.example.Media.shared.enums.MediaDomain;
 import com.example.Media.shared.exception.DomainValidationException;
+import com.example.Media.shared.exception.PurgeWindowActiveException;
+import com.example.Media.shared.util.PurgeWindowGuard;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.LocalDate;
-import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.Locale;
 import java.util.Set;
@@ -27,7 +29,17 @@ public class MediaAuthorizationServiceImpl implements IMediaAuthorizationService
 
     private static final Set<String> ADMIN_ROLES = Set.of("ADMIN", "ROLE_ADMIN");
     private static final Set<String> SYSTEM_ROLES = Set.of("SYSTEM", "ROLE_SYSTEM", "INTERNAL", "ROLE_INTERNAL");
-    private static final LocalTime NIGHTLY_PURGE_CUTOFF = LocalTime.of(23, 55);
+
+    private final PurgeWindowGuard purgeWindowGuard;
+
+    public MediaAuthorizationServiceImpl() {
+        this(new PurgeWindowGuard("Asia/Kolkata"));
+    }
+
+    @Autowired
+    public MediaAuthorizationServiceImpl(PurgeWindowGuard purgeWindowGuard) {
+        this.purgeWindowGuard = purgeWindowGuard;
+    }
 
     @Override
     public boolean isTrustedAdmin(String role) {
@@ -123,22 +135,31 @@ public class MediaAuthorizationServiceImpl implements IMediaAuthorizationService
 
     @Override
     public void verifySameDayRestoreWindow(MediaDocument mediaDoc) {
+        verifySameDayTrashWindow(mediaDoc, "restored");
+    }
+
+    @Override
+    public void verifySameDayTrashWindow(MediaDocument mediaDoc, String actionDescription) {
         if (mediaDoc.isPermanentlyDeleted() || mediaDoc.getStorageKey() == null) {
-            throw new DomainValidationException("Media has already been permanently deleted and cannot be restored");
+            throw new DomainValidationException(
+                    "Media has already been permanently deleted and cannot be " + actionDescription);
         }
         if (!mediaDoc.isDeleted() || mediaDoc.getDeletedAt() == null) {
             return;
         }
-        ZoneId zone = ZoneId.systemDefault();
+        ZoneId zone = purgeWindowGuard.getAppZone();
         LocalDate deletedDate = LocalDate.ofInstant(mediaDoc.getDeletedAt(), zone);
-        LocalDate today = LocalDate.now(zone);
+        LocalDate today = purgeWindowGuard.currentLocalDate();
         if (!deletedDate.equals(today)) {
             throw new DomainValidationException(
-                    "Restore window expired: media can only be restored on the same calendar day before the 11:55 PM nightly purge.");
+                    "Recovery window expired: deleted media can only be restored or permanently deleted "
+                            + "on the same calendar day before the 11:55 PM nightly purge.");
         }
-        if (LocalTime.now(zone).isAfter(NIGHTLY_PURGE_CUTOFF)) {
-            throw new DomainValidationException(
-                    "Restore window expired after the 11:55 PM nightly purge cutoff.");
+        if (purgeWindowGuard.isInNightlyPurgeWindow()) {
+            throw new PurgeWindowActiveException(
+                    "Same-day trash cutoff reached during the 11:55 PM - 12:00 AM IST nightly purge. "
+                            + "Deleted media cannot be " + actionDescription + " after 11:55 PM IST.",
+                    purgeWindowGuard.nextMidnightResumption());
         }
     }
 

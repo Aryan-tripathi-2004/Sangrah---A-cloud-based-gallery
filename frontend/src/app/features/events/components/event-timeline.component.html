@@ -1,136 +1,232 @@
-<div class="space-y-6">
-  <!-- Header -->
-  <div>
-    <h2 class="text-2xl font-bold">Event Timeline</h2>
-    <p class="text-slate-400">Approved photos and videos from this event</p>
-  </div>
+<div class="space-y-5" [class.pb-24]="selectionMode()">
+  <!-- Filter & Search Bar -->
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <p class="text-xs font-medium text-[#64748b] tabular-nums">
+      Showing {{ sortedMedia().length }} of {{ approvedCount() }} {{ approvedCount() === 1 ? 'item' : 'items' }}
+    </p>
 
-  <!-- Filter Options -->
-  <div class="flex gap-3">
-    <button
-      (click)="sortBy.set('newest')"
-      [class.bg-blue-600]="sortBy() === 'newest'"
-      [class.bg-slate-700]="sortBy() !== 'newest'"
-      class="px-4 py-2 rounded-lg font-medium transition cursor-pointer"
-      >
-      📅 Newest
-    </button>
-    <button
-      (click)="sortBy.set('oldest')"
-      [class.bg-blue-600]="sortBy() === 'oldest'"
-      [class.bg-slate-700]="sortBy() !== 'oldest'"
-      class="px-4 py-2 rounded-lg font-medium transition cursor-pointer"
-      >
-      📅 Oldest
-    </button>
-  </div>
+    <div class="flex flex-wrap items-center justify-end gap-2.5">
+      <div class="relative">
+        <svg class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748b]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+        </svg>
+        <input
+          type="search"
+          [ngModel]="searchQuery()"
+          (ngModelChange)="searchQuery.set($event)"
+          aria-label="Search event media"
+          placeholder="Search media..."
+          class="w-48 rounded-xl border border-[#e2e8f0] bg-white py-2 pl-9 pr-3 text-xs text-[#0f172a] placeholder-[#94a3b8] outline-none focus:border-[#0f172a] sm:w-56"
+        />
+      </div>
 
-  @if (!tokenReady()) {
-    <div class="text-center py-8 bg-slate-800/20 border border-slate-700/50 rounded-lg">
-      <p class="text-slate-400">Preparing secure media access...</p>
+      <select
+        aria-label="Filter media by type"
+        [ngModel]="mediaTypeFilter()"
+        (ngModelChange)="mediaTypeFilter.set($event)"
+        class="cursor-pointer rounded-xl border border-[#e2e8f0] bg-white px-3 py-2 text-xs font-medium text-[#334155] outline-none focus:border-[#0f172a]"
+      >
+        <option value="all">All Media ({{ approvedCount() }})</option>
+        <option value="images">Images ({{ imageCount() }})</option>
+        <option value="videos">Videos ({{ videoCount() }})</option>
+      </select>
+
+      <select
+        aria-label="Sort media"
+        [ngModel]="sortBy()"
+        (ngModelChange)="sortBy.set($event)"
+        class="cursor-pointer rounded-xl border border-[#e2e8f0] bg-white px-3 py-2 text-xs font-medium text-[#334155] outline-none focus:border-[#0f172a]"
+      >
+        <option value="newest">Newest First</option>
+        <option value="oldest">Oldest First</option>
+      </select>
+
+      <button
+        type="button"
+        (click)="toggleSelectionMode()"
+        [disabled]="sortedMedia().length === 0 && !selectionMode()"
+        [attr.aria-pressed]="selectionMode()"
+        [class]="selectionMode()
+          ? 'border-[#0f172a] bg-[#0f172a] text-white hover:bg-slate-800'
+          : 'border-[#e2e8f0] bg-white text-[#334155] hover:bg-slate-50 hover:text-[#0f172a]'"
+        class="cursor-pointer rounded-xl border px-3.5 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-45"
+      >
+        {{ selectionMode() ? 'Done Selecting' : 'Select Multiple' }}
+      </button>
     </div>
-  }
+  </div>
 
-  <!-- Timeline Masonry Grid -->
-  @if (tokenReady() && approvedMedia().length > 0) {
-    <div class="columns-1 sm:columns-2 md:columns-3 lg:columns-4 xl:columns-5 gap-4 md:gap-5">
-      @for (media of sortedMedia(); track media.mediaId) {
-        <div class="relative break-inside-avoid bg-slate-800/50 border border-slate-700/30 rounded-lg overflow-hidden transition-all hover:shadow-lg hover:bg-slate-800 hover:-translate-y-1 cursor-pointer group mb-4 md:mb-5" (click)="onTileClick($event, media)">
-          <!-- Image or Video Thumbnail -->
-          @if (!isVideo(media)) {
-            @if (failedImageIds().has(media.mediaId)) {
-              <div class="w-full aspect-video bg-slate-800/80 border border-slate-700/50 flex flex-col items-center justify-center p-4 text-center">
-                <span class="text-3xl mb-1 text-slate-500">🖼️</span>
-                <span class="text-xs text-slate-400 font-medium truncate max-w-full">{{ media.fileName || 'Image preview unavailable' }}</span>
-              </div>
-            } @else {
-              <img
-                [src]="getMediaUrl(media.mediaId)"
-                [alt]="media.fileName || 'Event media'"
-                class="w-full h-auto object-cover block"
-                loading="lazy"
-                (error)="onImageError($event, media)"
-              />
-            }
-          }
-          @if (isVideo(media)) {
-            <div class="relative w-full aspect-video bg-black/80 overflow-hidden flex items-center justify-center">
-              <video
-                [src]="getMediaUrl(media.mediaId) + '#t=0.1'"
-                class="w-full h-full object-cover"
-                controls
-                muted
-                playsinline
-                preload="metadata"
-                (error)="onMediaError($event)"
-              ></video>
-              <span class="absolute top-2 left-2 text-[10px] font-bold text-white bg-black/70 backdrop-blur-xs px-2 py-0.5 rounded shadow-xs pointer-events-none">
-                ▶ Video
-              </span>
-            </div>
-          }
-          <!-- Delete Button Overlay -->
-          <button
-            (click)="deleteMedia($event, media.mediaId)"
-            class="absolute top-2 right-2 px-2.5 py-1 bg-red-600/90 hover:bg-red-600 opacity-0 group-hover:opacity-100 rounded text-xs font-semibold text-white transition shadow-sm z-10 cursor-pointer"
-            title="Delete media from event"
-            >
-            Delete
-          </button>
+  <!-- Media Grid (Masonry layout matching Gallery All Media via shared MasonryMediaCardComponent) -->
+  @if (isLoading() && approvedMedia().length === 0) {
+    <div class="columns-1 sm:columns-2 md:columns-3 lg:columns-4 gap-4">
+      @for (s of [1, 2, 3, 4, 5, 6, 7, 8]; track s) {
+        <div
+          [class]="s % 3 === 0 ? 'aspect-[4/5]' : (s % 2 === 0 ? 'aspect-[4/3]' : 'aspect-square')"
+          class="mb-4 break-inside-avoid animate-pulse rounded-xl bg-slate-200/80">
         </div>
       }
     </div>
-
-    <!-- Load More Pagination Button -->
-    @if (hasMore()) {
-      <div class="flex justify-center my-6">
+  } @else if (sortedMedia().length === 0) {
+    <div class="rounded-2xl border border-dashed border-[#cbd5e1] bg-white p-12 text-center">
+      <div class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-[#e2e8f0] bg-[#f8fafc] text-[#64748b]">
+        <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909" />
+        </svg>
+      </div>
+      <p class="text-sm font-semibold text-[#0f172a]">
+        {{ hasActiveFilters()
+          ? (mediaTypeFilter() === 'videos' ? 'No matching videos found' : mediaTypeFilter() === 'images' ? 'No matching images found' : 'No matching media found')
+          : 'No approved photos or videos yet' }}
+      </p>
+      <p class="mt-1 text-xs text-[#64748b]">
+        {{ hasActiveFilters() ? 'Try clearing or changing your active filter.' : 'Uploaded event memories will appear here once approved.' }}
+      </p>
+      @if (hasActiveFilters()) {
         <button
+          type="button"
+          (click)="clearFilters()"
+          class="mt-4 cursor-pointer rounded-xl border border-[#e2e8f0] bg-white px-4 py-2 text-xs font-semibold text-[#0f172a] hover:bg-[#f8fafc]"
+        >
+          Show All Media
+        </button>
+      } @else if (canUpload()) {
+        <button
+          type="button"
+          (click)="uploadRequested.emit()"
+          class="mt-4 cursor-pointer rounded-xl bg-[#0f172a] px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+        >
+          + Upload Media
+        </button>
+      }
+    </div>
+  } @else {
+    <div class="columns-1 sm:columns-2 md:columns-3 lg:columns-4 gap-4">
+      @for (media of sortedMedia(); track media.mediaId) {
+        @let isSelected = selectedIds().has(media.mediaId);
+        <app-masonry-media-card
+          [src]="getMediaUrl(media.mediaId)"
+          [alt]="media.fileName || 'Event media'"
+          [isVideo]="isVideo(media)"
+          [selected]="isSelected"
+          [fallbackLabel]="media.fileName || 'Unavailable'"
+          [bottomLabel]="media.fileName || null"
+          (cardClick)="onCardClick(media)"
+        >
+          @if (selectionMode()) {
+            <button
+              cardTopLeft
+              type="button"
+              (click)="$event.stopPropagation(); toggleSelectItem(media.mediaId)"
+              [attr.aria-label]="isSelected ? 'Deselect ' + (media.fileName || 'media') : 'Select ' + (media.fileName || 'media')"
+              [attr.aria-pressed]="isSelected"
+              class="absolute top-3 left-3 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border shadow-xs transition"
+              [class.bg-[#0f172a]]="isSelected"
+              [class.border-[#0f172a]]="isSelected"
+              [class.text-white]="isSelected"
+              [class.bg-white/95]="!isSelected"
+              [class.border-slate-300]="!isSelected"
+            >
+              @if (isSelected) {
+                <span class="text-xs font-bold">✓</span>
+              }
+            </button>
+          }
+
+          <!-- Top-right quick actions (hidden in selection mode) -->
+          @if (!selectionMode()) {
+            <div cardTopRight class="absolute right-3 top-3 z-10 flex items-center gap-1.5 opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100">
+              <button
+                type="button"
+                (click)="onDownloadMedia($event, media)"
+                title="Download"
+                aria-label="Download media"
+                class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-slate-200/80 bg-white/95 text-[#0f172a] shadow-xs hover:bg-white"
+              >
+                <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+                </svg>
+              </button>
+              @if (canDelete()) {
+                <button
+                  type="button"
+                  (click)="promptDelete($event, media.mediaId)"
+                  title="Remove from event"
+                  aria-label="Remove from event"
+                  class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-red-200/80 bg-white/95 text-red-600 shadow-xs hover:bg-red-50"
+                >
+                  <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79" />
+                  </svg>
+                </button>
+              }
+            </div>
+          }
+        </app-masonry-media-card>
+      }
+    </div>
+
+    @if (hasMore()) {
+      <div class="flex justify-center pt-2">
+        <button
+          type="button"
           (click)="loadMore()"
           [disabled]="isLoading()"
-          class="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:bg-slate-700 text-white rounded-lg font-medium transition flex items-center gap-2 shadow-md hover:shadow-lg disabled:cursor-not-allowed cursor-pointer">
-          @if (isLoading()) {
-            <span class="inline-block animate-spin">⏳</span>
-            <span>Loading photos...</span>
-          } @else {
-            <span>Load More Photos</span>
-          }
+          class="cursor-pointer rounded-xl border border-[#e2e8f0] bg-white px-5 py-2.5 text-xs font-semibold text-[#0f172a] transition hover:bg-[#f8fafc] disabled:opacity-50"
+        >
+          {{ isLoading() ? 'Loading more...' : 'Load More Photos' }}
         </button>
       </div>
     }
   }
 
-  <!-- Empty State -->
-  @if (tokenReady() && approvedMedia().length === 0) {
-    <div class="text-center py-16 bg-slate-800/20 border border-slate-700/50 rounded-lg">
-      <div class="text-5xl mb-4">📸</div>
-      <h3 class="text-2xl font-bold mb-2">No Approved Photos Yet</h3>
-      <p class="text-slate-400">Photos and videos will appear here once approved by the event organizer</p>
-    </div>
-  }
+  <!-- Lightbox Preview -->
+  <app-media-preview-modal
+    [isOpen]="previewOpen()"
+    [media]="previewMedia()"
+    [fileUrlOverride]="previewFileUrl()"
+    [readOnly]="true"
+    (closeModal)="closePreview()"
+    (deleteRequested)="onDeleteFromPreview($event)"
+  ></app-media-preview-modal>
 
-  <!-- Stats -->
-  <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-    <div class="bg-slate-800/30 border border-slate-700/50 rounded-lg p-4">
-      <p class="text-slate-400 text-sm mb-1">Total Photos</p>
-      <p class="text-3xl font-bold">{{ approvedCount() }}</p>
-    </div>
-    <div class="bg-slate-800/30 border border-slate-700/50 rounded-lg p-4">
-      <p class="text-slate-400 text-sm mb-1">Pending Approval</p>
-      <p class="text-3xl font-bold">{{ pendingCount() }}</p>
-    </div>
-    <div class="bg-slate-800/30 border border-slate-700/50 rounded-lg p-4">
-      <p class="text-slate-400 text-sm mb-1">Rejected</p>
-      <p class="text-3xl font-bold">{{ rejectedCount() }}</p>
-    </div>
-  </div>
+  <app-confirm-dialog
+    [open]="!!pendingDeleteMediaId()"
+    title="Remove Media from Event?"
+    message="This removes the item from this event album."
+    confirmLabel="Remove"
+    [destructive]="true"
+    (confirmed)="confirmDeleteMedia()"
+    (cancelled)="pendingDeleteMediaId.set(null)"
+  ></app-confirm-dialog>
 
-  <!-- Preview Modal -->
-  @if (previewOpen()) {
-    <app-media-preview-modal
-      [isOpen]="previewOpen()"
-      [media]="previewMedia()"
-      [fileUrlOverride]="previewFileUrl()"
-      (closeModal)="closePreview()"
-    ></app-media-preview-modal>
-  }
+  <app-confirm-dialog
+    [open]="pendingBulkDeleteIds().length > 0"
+    title="Remove Selected Media?"
+    [message]="'This removes ' + pendingBulkDeleteIds().length + ' selected item(s) from this event album.'"
+    confirmLabel="Remove Selected"
+    cancelLabel="Cancel"
+    [destructive]="true"
+    (confirmed)="confirmBulkDelete()"
+    (cancelled)="pendingBulkDeleteIds.set([])"
+  ></app-confirm-dialog>
+
+  <app-floating-selection-bar
+    [open]="selectionMode()"
+    [selectedCount]="selectedCount()"
+    [totalVisibleCount]="sortedMedia().length"
+    [busy]="bulkBusy()"
+    toolbarLabel="Event media selection actions"
+    [showFavorite]="false"
+    [showDownload]="true"
+    [downloadMode]="downloadMode()"
+    [allowZipDownload]="true"
+    [showDelete]="canDelete()"
+    deleteLabel="Delete Selected"
+    (selectAll)="selectAllVisible()"
+    (clear)="deselectAll()"
+    (closeRequested)="clearSelection()"
+    (downloadModeChange)="downloadMode.set($event)"
+    (downloadRequested)="downloadSelected()"
+    (deleteRequested)="promptBulkDelete()"
+  ></app-floating-selection-bar>
 </div>

@@ -11,6 +11,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 @FeignClient(name = "email-service", url = "${email.service.url}")
 public interface EmailServiceClient {
 
-    @PostMapping("/api/v1/email")
+    @PostMapping("/internal/api/v1/email")
     String sendEmail(@RequestBody EmailNotificationRequest request);
 }

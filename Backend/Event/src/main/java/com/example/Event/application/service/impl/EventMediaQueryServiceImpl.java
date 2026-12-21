@@ -3,7 +3,9 @@ package com.example.Event.application.service.impl;
 import com.example.Event.api.dto.response.EventMediaCollectionResponse;
 import com.example.Event.api.dto.response.EventMediaDetailResponse;
 import com.example.Event.api.dto.response.EventMediaItemResponse;
+import com.example.Event.api.dto.response.UserEventMediaListResponse;
 import com.example.Event.application.service.helper.EventMediaSupport;
+import com.example.Event.application.service.helper.UserProfileMediaQueryHelper;
 import com.example.Event.application.service.interfaces.IEventAccessService;
 import com.example.Event.application.service.interfaces.IEventCollaboratorService;
 import com.example.Event.application.service.interfaces.IEventMediaQueryService;
@@ -19,20 +21,21 @@ import com.example.Event.shared.enums.ApprovalStatus;
 import com.example.Event.shared.enums.EventVisibility;
 import com.example.Event.shared.exception.ForbiddenOperationException;
 import com.example.Event.shared.exception.ResourceNotFoundException;
+import com.example.Event.shared.util.PaginationPolicy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
-import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
- * Handles Event media queries, strict visibility/moderation BOLA enforcement,
- * uploader profile enrichment, and timeline/gallery pagination.
+ * Pure read-only query service handling Event timeline, always-bounded media collections,
+ * bulk uploader profile enrichment, and authorized detail lookups without read-path writes.
  */
 @Slf4j
 @Service
@@ -47,29 +50,18 @@ public class EventMediaQueryServiceImpl implements IEventMediaQueryService {
     private final MediaServiceClient mediaServiceClient;
     private final UserIntegrationService userIntegrationService;
     private final EventMediaMapper mediaMapper;
+    private final UserProfileMediaQueryHelper profileMediaQueryHelper;
+    private final PaginationPolicy paginationPolicy;
 
     @Override
     public EventMediaCollectionResponse getMediaCollection(String eventId, String userId, String view, Integer page, Integer size) {
-        if (page != null || size != null) {
-            int p = page != null ? Math.max(0, page) : 0;
-            int s = size != null ? Math.min(100, Math.max(1, size)) : 50;
-            Pageable pageable = PageRequest.of(p, s);
-            return "timeline".equalsIgnoreCase(view) ? getTimeline(eventId, userId, pageable) : listEventMedia(eventId, userId, pageable);
-        }
-        return "timeline".equalsIgnoreCase(view) ? getTimeline(eventId, userId) : listEventMedia(eventId, userId);
+        Pageable pageable = paginationPolicy.resolveMediaPage(page, size);
+        return "timeline".equalsIgnoreCase(view) ? getTimeline(eventId, userId, pageable) : listEventMedia(eventId, userId, pageable);
     }
 
     @Override
     public EventMediaCollectionResponse getTimeline(String eventId, String userId) {
-        EventDocument event = mediaSupport.requireEvent(eventId);
-        requireEventViewAccess(event, userId);
-
-        List<EventMediaItemResponse> media = approvalRepository
-                .findByEventIdAndStatusAndDeletedAtIsNullOrderByCreatedAtDesc(eventId, ApprovalStatus.APPROVED)
-                .stream()
-                .map(this::toTimelineItem)
-                .toList();
-        return mediaMapper.toCollectionResponse(eventId, media, "Timeline retrieved successfully");
+        return getTimeline(eventId, userId, paginationPolicy.resolveMediaPage(0, null));
     }
 
     @Override
@@ -77,25 +69,18 @@ public class EventMediaQueryServiceImpl implements IEventMediaQueryService {
         EventDocument event = mediaSupport.requireEvent(eventId);
         requireEventViewAccess(event, userId);
 
+        Pageable bounded = paginationPolicy.clamp(pageable, paginationPolicy.resolveMediaPage(0, null).getSort());
         Page<EventMediaApprovalDocument> approvalsPage = approvalRepository
-                .findByEventIdAndStatusAndDeletedAtIsNullOrderByCreatedAtDesc(eventId, ApprovalStatus.APPROVED, pageable);
-        List<EventMediaItemResponse> media = approvalsPage.getContent().stream().map(this::toTimelineItem).toList();
+                .findByEventIdAndStatusAndDeletedAtIsNullOrderByCreatedAtDesc(eventId, ApprovalStatus.APPROVED, bounded);
+        List<EventMediaItemResponse> media = approvalsPage.getContent().stream()
+                .map(mediaMapper::toTimelineItem)
+                .toList();
         return buildPagedCollection(eventId, media, "Timeline retrieved successfully", approvalsPage);
     }
 
     @Override
     public EventMediaCollectionResponse listEventMedia(String eventId, String userId) {
-        EventDocument event = mediaSupport.requireEvent(eventId);
-        requireEventViewAccess(event, userId);
-
-        List<EventMediaApprovalDocument> approvals = approvalRepository.findByEventIdAndDeletedAtIsNull(eventId);
-        List<EventMediaItemResponse> media = filterAndEnrichMedia(event, userId, approvals);
-
-        return mediaMapper.toCollectionResponse(
-                eventId, media, "Event media loaded", 0, media.size(), media.size(), 1, false,
-                countStatus(eventId, ApprovalStatus.PENDING),
-                countStatus(eventId, ApprovalStatus.APPROVED),
-                countStatus(eventId, ApprovalStatus.REJECTED));
+        return listEventMedia(eventId, userId, paginationPolicy.resolveMediaPage(0, null));
     }
 
     @Override
@@ -103,7 +88,8 @@ public class EventMediaQueryServiceImpl implements IEventMediaQueryService {
         EventDocument event = mediaSupport.requireEvent(eventId);
         requireEventViewAccess(event, userId);
 
-        Page<EventMediaApprovalDocument> approvalsPage = approvalRepository.findByEventIdAndDeletedAtIsNull(eventId, pageable);
+        Pageable bounded = paginationPolicy.clamp(pageable, paginationPolicy.resolveMediaPage(0, null).getSort());
+        Page<EventMediaApprovalDocument> approvalsPage = approvalRepository.findByEventIdAndDeletedAtIsNull(eventId, bounded);
         List<EventMediaItemResponse> media = filterAndEnrichMedia(event, userId, approvalsPage.getContent());
         return buildPagedCollection(eventId, media, "Event media loaded", approvalsPage);
     }
@@ -137,6 +123,27 @@ public class EventMediaQueryServiceImpl implements IEventMediaQueryService {
         return mediaMapper.toDetailResponse(mediaId, eventId, mediaDetails, moderationStatus);
     }
 
+    @Override
+    public UserEventMediaListResponse getUserProfileMedia(String targetUserId, String viewerUserId, Integer page, Integer size) {
+        return getUserProfileMedia(targetUserId, viewerUserId, paginationPolicy.resolve(page, size, 60,
+                paginationPolicy.resolveMediaPage(0, 60).getSort()));
+    }
+
+    @Override
+    public UserEventMediaListResponse getUserProfileMedia(String targetUserId, String viewerUserId, Pageable pageable) {
+        Pageable bounded = paginationPolicy.clamp(pageable, null);
+        if (targetUserId == null || targetUserId.isBlank()) {
+            return new UserEventMediaListResponse(List.of(), bounded.getPageNumber(), bounded.getPageSize(), 0L, 0, false);
+        }
+
+        boolean isOwnProfile = viewerUserId != null && !viewerUserId.isBlank() && viewerUserId.equals(targetUserId);
+        if (!isOwnProfile && !userIntegrationService.isUserProfilePublic(targetUserId)) {
+            return new UserEventMediaListResponse(List.of(), bounded.getPageNumber(), bounded.getPageSize(), 0L, 0, false);
+        }
+
+        return profileMediaQueryHelper.fetchProfileMediaPage(targetUserId, !isOwnProfile, bounded);
+    }
+
     private void requireEventViewAccess(EventDocument event, String userId) {
         if (EventVisibility.PRIVATE == event.getVisibility()
                 && !mediaSupport.isOwner(event, userId)
@@ -157,72 +164,37 @@ public class EventMediaQueryServiceImpl implements IEventMediaQueryService {
             List<EventMediaApprovalDocument> approvals) {
         boolean isOwner = mediaSupport.isOwner(event, userId);
         boolean isReviewer = userId != null && collaboratorService.hasPermission(event.getId(), userId, "canReviewMedia");
-        Map<String, UserIntegrationService.UserProfile> profileCache = new HashMap<>();
 
-        return approvals.stream()
+        List<EventMediaApprovalDocument> visible = approvals.stream()
                 .filter(a -> ApprovalStatus.APPROVED == a.getStatus()
                         || isOwner
                         || isReviewer
                         || (userId != null && userId.equals(a.getUploaderUserId())))
-                .map(approval -> toEventMediaItem(approval, profileCache))
                 .toList();
-    }
 
-    private EventMediaItemResponse toTimelineItem(EventMediaApprovalDocument approval) {
-        enrichApprovalMetadataIfNeeded(approval);
-        return mediaMapper.toTimelineItem(approval);
+        Set<String> uploaderIds = new LinkedHashSet<>();
+        for (EventMediaApprovalDocument approval : visible) {
+            if (approval.getUploaderUserId() != null && !approval.getUploaderUserId().isBlank()) {
+                uploaderIds.add(approval.getUploaderUserId());
+            }
+        }
+        Map<String, UserIntegrationService.UserProfile> profiles =
+                uploaderIds.isEmpty() ? Map.of() : userIntegrationService.getUserProfiles(uploaderIds);
+
+        return visible.stream()
+                .map(approval -> toEventMediaItem(approval, profiles))
+                .toList();
     }
 
     private EventMediaItemResponse toEventMediaItem(
             EventMediaApprovalDocument approval,
-            Map<String, UserIntegrationService.UserProfile> profileCache) {
-        enrichApprovalMetadataIfNeeded(approval);
+            Map<String, UserIntegrationService.UserProfile> profiles) {
         String uploaderUserId = approval.getUploaderUserId();
-        String uploaderName = null;
-        String uploaderAvatarUrl = null;
-        if (uploaderUserId != null && !uploaderUserId.isBlank()) {
-            UserIntegrationService.UserProfile profile =
-                    profileCache.computeIfAbsent(uploaderUserId, userIntegrationService::getUserProfile);
-            uploaderName = profile.displayName();
-            uploaderAvatarUrl = profile.avatarUrl();
-        }
+        UserIntegrationService.UserProfile profile =
+                (uploaderUserId != null && !uploaderUserId.isBlank()) ? profiles.get(uploaderUserId) : null;
+        String uploaderName = profile != null ? profile.displayName() : null;
+        String uploaderAvatarUrl = profile != null ? profile.avatarUrl() : null;
         return mediaMapper.toDetailedItem(approval, uploaderName, uploaderAvatarUrl, null);
-    }
-
-    private void enrichApprovalMetadataIfNeeded(EventMediaApprovalDocument approval) {
-        boolean needsMime = approval.getMimeType() == null || approval.getMimeType().isBlank();
-        boolean needsName = approval.getFileName() == null || approval.getFileName().isBlank();
-        boolean needsType = approval.getMediaType() == null || "IMAGE".equalsIgnoreCase(approval.getMediaType());
-        if (!needsMime && !needsName && !needsType) {
-            return;
-        }
-        try {
-            MediaServiceResponse details = mediaServiceClient.getMediaDetails(approval.getMediaId());
-            if (details == null) {
-                return;
-            }
-            boolean changed = false;
-            if (needsName && details.resolvedTitle() != null) {
-                approval.setFileName(details.resolvedTitle());
-                changed = true;
-            }
-            if (needsMime && details.mimeType() != null) {
-                approval.setMimeType(details.mimeType());
-                changed = true;
-            }
-            String effectiveMime = approval.getMimeType() != null ? approval.getMimeType() : details.mimeType();
-            String effectiveName = approval.getFileName() != null ? approval.getFileName() : details.resolvedTitle();
-            String correctType = mediaSupport.detectIsVideo(details.mediaType(), effectiveMime, effectiveName) ? "VIDEO" : "IMAGE";
-            if (!correctType.equals(approval.getMediaType())) {
-                approval.setMediaType(correctType);
-                changed = true;
-            }
-            if (changed) {
-                approvalRepository.save(approval);
-            }
-        } catch (Exception e) {
-            log.warn("Could not enrich media approval metadata for {}: {}", approval.getMediaId(), e.getMessage());
-        }
     }
 
     private EventMediaCollectionResponse buildPagedCollection(

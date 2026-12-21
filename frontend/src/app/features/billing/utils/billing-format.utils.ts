@@ -130,7 +130,7 @@ export function installDialogClosedByFallback(dialog: HTMLDialogElement): () => 
   const onDown = (e: PointerEvent) => { pressedOutside = outside(e); };
   const onUp = (e: PointerEvent) => {
     if (pressedOutside && outside(e)) {
-      dialog.close();
+      closeNativeDialog(dialog);
     }
     pressedOutside = false;
   };
@@ -140,4 +140,31 @@ export function installDialogClosedByFallback(dialog: HTMLDialogElement): () => 
     dialog.removeEventListener('pointerdown', onDown);
     dialog.removeEventListener('pointerup', onUp);
   };
+}
+
+/**
+ * Synchronizes a `<dialog>` element's top-layer modal open state safely across
+ * real browsers, SSR, and DOM test environments (e.g. JSDOM without `showModal`).
+ */
+export function syncModalDialogState(dialog: HTMLDialogElement, shouldOpen: boolean): void {
+  if (shouldOpen && !dialog.open) {
+    dialog.returnValue = '';
+    if (typeof dialog.showModal === 'function') {
+      dialog.showModal();
+    } else {
+      dialog.setAttribute('open', '');
+    }
+  } else if (!shouldOpen && dialog.open) {
+    closeNativeDialog(dialog);
+  }
+}
+
+export function closeNativeDialog(dialog?: HTMLDialogElement | null): void {
+  if (!dialog?.open) return;
+  if (typeof dialog.close === 'function') {
+    dialog.close();
+  } else {
+    dialog.removeAttribute('open');
+    dialog.dispatchEvent(new Event('close'));
+  }
 }

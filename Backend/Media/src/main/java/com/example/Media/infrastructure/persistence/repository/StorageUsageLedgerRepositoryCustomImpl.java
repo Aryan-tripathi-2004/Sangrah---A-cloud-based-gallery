@@ -151,9 +151,17 @@ public class StorageUsageLedgerRepositoryCustomImpl implements StorageUsageLedge
             return;
         }
 
-        // Non-deleted explorer folders show active items whose upload timestamp falls in the selected date range
-        list.add(Criteria.where("endAt").is(null));
-        addTimestampRangeCriteria(list, "startAt", startDate, endDate);
+        // Active explorer folders strictly show items uploaded in [startDate, endDate]
+        // that remained active at the end of the selected period (endAt == null || endAt > endDate).
+        if (endDate != null) {
+            list.add(new Criteria().orOperator(
+                    Criteria.where("endAt").is(null),
+                    Criteria.where("endAt").gt(endDate)
+            ));
+        } else {
+            list.add(Criteria.where("endAt").is(null));
+        }
+        addStrictUploadWindowCriteria(list, startDate, endDate);
 
         switch (target.type) {
             case "GALLERY" -> list.add(new Criteria().andOperator(
@@ -177,6 +185,29 @@ public class StorageUsageLedgerRepositoryCustomImpl implements StorageUsageLedge
                 // ALL storage: no additional domain filter
             }
         }
+    }
+
+    private void addStrictUploadWindowCriteria(List<Criteria> list, Instant startDate, Instant endDate) {
+        if (startDate == null && endDate == null) {
+            return;
+        }
+        Criteria startAtRange = buildDateCriteria("startAt", startDate, endDate);
+        Criteria createdAtFallback = new Criteria().andOperator(
+                Criteria.where("startAt").is(null),
+                buildDateCriteria("createdAt", startDate, endDate)
+        );
+        list.add(new Criteria().orOperator(startAtRange, createdAtFallback));
+    }
+
+    private Criteria buildDateCriteria(String field, Instant startDate, Instant endDate) {
+        Criteria criteria = Criteria.where(field);
+        if (startDate != null && endDate != null) {
+            return criteria.gte(startDate).lte(endDate);
+        }
+        if (startDate != null) {
+            return criteria.gte(startDate);
+        }
+        return criteria.lte(endDate);
     }
 
     private void addTimestampRangeCriteria(List<Criteria> list, String field, Instant startDate, Instant endDate) {

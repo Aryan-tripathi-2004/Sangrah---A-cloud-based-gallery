@@ -54,15 +54,22 @@ export class BillingApiService {
     return this.http.get<StorageUsageSummaryResponse>(`${this.baseUrl}/storage-usage`);
   }
 
-  getInvoices(params?: { page?: string; size?: string }): Observable<PagedResponse<InvoiceDTO>> {
-    let url = `${this.baseUrl}/invoices`;
-    if (params && (params.page || params.size)) {
-      const queryParams = [];
-      if (params.page) queryParams.push(`page=${params.page}`);
-      if (params.size) queryParams.push(`size=${params.size}`);
-      url += '?' + queryParams.join('&');
-    }
-    return this.http.get<PagedResponse<InvoiceDTO>>(url);
+  private toIsoParam(value: Date | string): string {
+    return value instanceof Date ? value.toISOString() : value;
+  }
+
+  getInvoices(params?: {
+    page?: string;
+    size?: string;
+    startDate?: Date | string;
+    endDate?: Date | string;
+  }): Observable<PagedResponse<InvoiceDTO>> {
+    let httpParams = new HttpParams();
+    if (params?.page) httpParams = httpParams.set('page', params.page);
+    if (params?.size) httpParams = httpParams.set('size', params.size);
+    if (params?.startDate) httpParams = httpParams.set('startDate', this.toIsoParam(params.startDate));
+    if (params?.endDate) httpParams = httpParams.set('endDate', this.toIsoParam(params.endDate));
+    return this.http.get<PagedResponse<InvoiceDTO>>(`${this.baseUrl}/invoices`, { params: httpParams });
   }
 
   getInvoiceDetail(invoiceId: string): Observable<InvoiceDTO> {
@@ -73,8 +80,15 @@ export class BillingApiService {
     return this.http.post<{ sessionUrl?: string; message?: string }>(`${this.baseUrl}/invoices/${invoiceId}/pay`, {});
   }
 
-  getPaymentHistory(page: number = 0, size: number = 10): Observable<PaginatedResponse<PaymentDTO>> {
-    const params = new HttpParams().set('page', page.toString()).set('size', size.toString());
+  getPaymentHistory(
+    page: number = 0,
+    size: number = 10,
+    startDate?: Date | string,
+    endDate?: Date | string
+  ): Observable<PaginatedResponse<PaymentDTO>> {
+    let params = new HttpParams().set('page', page.toString()).set('size', size.toString());
+    if (startDate) params = params.set('startDate', this.toIsoParam(startDate));
+    if (endDate) params = params.set('endDate', this.toIsoParam(endDate));
     return this.http.get<PaginatedResponse<PaymentDTO>>(`${this.baseUrl}/payments`, { params });
   }
 
@@ -199,6 +213,8 @@ export class BillingApiService {
     size?: number;
     search?: string;
     eventId?: string;
+    action?: string;
+    actorUserId?: string;
   }): Observable<ActivityLogResponse> {
     let params = new HttpParams()
       .set('filterPill', options.filterPill || 'ALL')
@@ -209,6 +225,8 @@ export class BillingApiService {
     if (options.endDate) params = params.set('endDate', options.endDate.toISOString());
     if (options.search) params = params.set('search', options.search);
     if (options.eventId) params = params.set('eventId', options.eventId);
+    if (options.action) params = params.set('action', options.action);
+    if (options.actorUserId) params = params.set('actorUserId', options.actorUserId);
 
     return this.http.get<ActivityLogResponse>(`${this.baseUrl}/dashboard/activity`, { params });
   }

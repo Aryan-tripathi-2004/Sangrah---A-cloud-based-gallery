@@ -75,20 +75,52 @@ export class AuthService {
     return localStorage.getItem('refreshToken');
   }
 
+  public readonly pendingOnboarding = signal<boolean>(false);
+
   login(email: string, password: string): Observable<AuthResponse> {
     return this.authApi.login({ email, password }).pipe(
+      tap((response) => {
+        if (response.recoveryRequired) {
+          return;
+        }
+        this.handleAuthSuccess(response.token, response.refreshToken);
+      })
+    );
+  }
+
+  recoverAccount(recoveryToken: string): Observable<AuthResponse> {
+    return this.authApi.recoverAccount(recoveryToken).pipe(
       tap((response) => {
         this.handleAuthSuccess(response.token, response.refreshToken);
       })
     );
   }
 
-  register(email: string, password: string, displayName: string): Observable<AuthResponse> {
-    return this.authApi.register({ email, password, displayName }).pipe(
+  register(email: string, password: string, displayName: string, username: string): Observable<AuthResponse> {
+    return this.authApi.register({ email, password, displayName, username }).pipe(
       tap((response) => {
+        this.pendingOnboarding.set(true);
+        if (this.isBrowser()) {
+          localStorage.setItem('sangrah_onboarding_pending', 'true');
+        }
         this.handleAuthSuccess(response.token, response.refreshToken);
       })
     );
+  }
+
+  hasPendingOnboarding(): boolean {
+    if (this.pendingOnboarding()) return true;
+    if (this.isBrowser()) {
+      return localStorage.getItem('sangrah_onboarding_pending') === 'true';
+    }
+    return false;
+  }
+
+  dismissOnboarding(): void {
+    this.pendingOnboarding.set(false);
+    if (this.isBrowser()) {
+      localStorage.removeItem('sangrah_onboarding_pending');
+    }
   }
 
   private handleAuthSuccess(token: string, refreshToken?: string): void {
@@ -121,6 +153,18 @@ export class AuthService {
     this.authApi.logout();
     this.clearLocalSession();
     this.router.navigate(['/login']);
+  }
+
+  /**
+   * Ends the local session without issuing a remote logout request (used when an auth
+   * check or refresh has already failed with 401/expired session).
+   */
+  expireSession(): void {
+    const hadSession = Boolean(this.tokenSignal() || this.isAuthenticatedSignal() || this.getStoredToken());
+    this.clearLocalSession();
+    if (hadSession && !this.router.url.startsWith('/login')) {
+      this.router.navigate(['/login']);
+    }
   }
 
   public checkSession(): boolean {

@@ -1,0 +1,41 @@
+<!-- Left Timeline Rail: Dot + Continuous Vertical Connector Line -->
+<div aria-hidden="true" class="relative flex w-5 shrink-0 items-center justify-center">
+  @if (!isFirst()) {
+    <span class="absolute top-0 bottom-1/2 left-1/2 w-px -translate-x-1/2 bg-[#cbd5e1]"></span>
+  }
+  @if (!isLast()) {
+    <span class="absolute top-1/2 bottom-0 left-1/2 w-px -translate-x-1/2 bg-[#cbd5e1]"></span>
+  }
+  <span
+    class="relative z-10 h-2.5 w-2.5 rounded-full bg-[#0f172a] ring-4 ring-[#f8fafc] transition-transform duration-150 group-hover/row:scale-110"
+  ></span>
+</div>
+
+<!-- Timeline Content Row (Time BEFORE Information) -->
+<div
+  class="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3 py-3 sm:flex-nowrap sm:gap-4"
+  [class.border-b]="!isLast()"
+  [class.border-[#e2e8f0]]="!isLast()"
+>
+  <div class="flex min-w-0 flex-1 items-center gap-3 sm:gap-3.5">
+    @if (showTime()) {
+      <time
+        [attr.datetime]="timestamp() || null"
+        class="w-18 shrink-0 whitespace-nowrap text-xs font-medium tabular-nums text-[#64748b]"
+      >
+        {{ timestamp() ? (timestamp() | date: 'hh:mm a') : '--:--' }}
+      </time>
+    }
+
+    <app-activity-action-icon [kind]="visualKind()" />
+
+    <div class="flex min-w-0 flex-1 items-center gap-2.5">
+      <ng-content select="[timelineLeading]" />
+      <div class="min-w-0 flex-1 space-y-0.5">
+        <ng-content />
+      </div>
+    </div>
+  </div>
+
+  <div class="empty:hidden flex shrink-0 items-center gap-3 pl-19 sm:pl-0"><ng-content select="[timelineTrailing]" /></div>
+</div>

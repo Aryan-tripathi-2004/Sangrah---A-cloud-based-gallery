@@ -1,196 +1,346 @@
-<app-layout>
-  <div class="space-y-8">
-    <!-- Header Section -->
-    <div class="space-y-4">
-      <div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+<app-layout [fullBleed]="true">
+  <div class="flex min-h-[calc(100vh-4rem)] w-full bg-[#f8fafc] text-slate-900 relative">
+    <!-- Mobile Drawer Backdrop -->
+    @if (mobileSidebarOpen()) {
+      <div
+        (click)="mobileSidebarOpen.set(false)"
+        aria-hidden="true"
+        class="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-[1px] lg:hidden">
+      </div>
+    }
+
+    <!-- Left Sidebar matching Billing flush rail -->
+    <aside
+      [class.translate-x-0]="mobileSidebarOpen()"
+      [class.-translate-x-full]="!mobileSidebarOpen()"
+      class="fixed inset-y-0 left-0 z-50 w-64 shrink-0 bg-white border-r border-slate-200 flex flex-col justify-between gap-4 p-4 select-none overflow-y-auto transition-transform duration-200 lg:static lg:translate-x-0 lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] lg:min-h-[calc(100vh-4rem)]">
+      <div class="space-y-1">
+        <div class="flex items-center justify-between px-3 pb-2">
+          <h2 class="text-base font-bold text-slate-900">Gallery</h2>
+          <button
+            type="button"
+            (click)="mobileSidebarOpen.set(false)"
+            aria-label="Close gallery sidebar"
+            class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 lg:hidden cursor-pointer">
+            &times;
+          </button>
+        </div>
+
+        <button
+          type="button"
+          (click)="selectSidebar('all')"
+          [class]="sidebarFilter() === 'all' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-50'"
+          class="w-full flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium transition cursor-pointer">
+          <span>All Media</span>
+          <span [class]="sidebarFilter() === 'all' ? 'text-slate-300' : 'text-slate-400'" class="text-xs tabular-nums">{{ counts().totalActive }}</span>
+        </button>
+
+        <button
+          type="button"
+          (click)="selectSidebar('photos')"
+          [class]="sidebarFilter() === 'photos' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-50'"
+          class="w-full flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium transition cursor-pointer">
+          <span>Photos</span>
+          <span [class]="sidebarFilter() === 'photos' ? 'text-slate-300' : 'text-slate-400'" class="text-xs tabular-nums">{{ counts().photos }}</span>
+        </button>
+
+        <button
+          type="button"
+          (click)="selectSidebar('videos')"
+          [class]="sidebarFilter() === 'videos' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-50'"
+          class="w-full flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium transition cursor-pointer">
+          <span>Videos</span>
+          <span [class]="sidebarFilter() === 'videos' ? 'text-slate-300' : 'text-slate-400'" class="text-xs tabular-nums">{{ counts().videos }}</span>
+        </button>
+
+        <button
+          type="button"
+          (click)="selectSidebar('favorites')"
+          [class]="sidebarFilter() === 'favorites' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-50'"
+          class="w-full flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium transition cursor-pointer">
+          <span>Favorites</span>
+          <span [class]="sidebarFilter() === 'favorites' ? 'text-slate-300' : 'text-slate-400'" class="text-xs tabular-nums">{{ counts().favorites }}</span>
+        </button>
+
+        <button
+          type="button"
+          (click)="selectSidebar('trash')"
+          [class]="sidebarFilter() === 'trash' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-50'"
+          class="w-full flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium transition cursor-pointer">
+          <span>Trash</span>
+          <span [class]="sidebarFilter() === 'trash' ? 'text-slate-300' : 'text-slate-400'" class="text-xs tabular-nums">{{ counts().trash }}</span>
+        </button>
+      </div>
+
+      <!-- Storage Meter Card -->
+      <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+        <div class="flex items-center justify-between text-xs font-semibold text-slate-900">
+          <span>Storage</span>
+          <span class="text-slate-500">{{ storagePercent() }}%</span>
+        </div>
+        <div class="mt-2.5 h-2 rounded-full bg-slate-100 overflow-hidden">
+          <div class="h-full bg-slate-900 transition-all duration-300" [style.width.%]="storagePercent()"></div>
+        </div>
+        <div class="mt-2 flex items-center justify-between text-xs text-slate-500">
+          <span class="font-semibold text-slate-900">{{ formatSize(storageUsage()?.totalBytesUsed || 0) }} used</span>
+          <span>of {{ formatSize(quotaLimitBytes()) }}</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Gallery Content -->
+    <section
+      [class.pb-24]="selectionMode()"
+      class="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 space-y-5 overflow-x-clip">
+      <div class="flex items-center justify-between lg:hidden">
+        <button
+          type="button"
+          (click)="mobileSidebarOpen.set(true)"
+          class="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer">
+          <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
+          </svg>
+          Gallery Menu
+        </button>
+      </div>
+      <!-- Top Header & Controls -->
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 class="text-4xl font-bold mb-2">My Gallery</h1>
-          <p class="text-slate-400">Organize and manage your photos and videos</p>
+          <h1 class="text-2xl font-bold tracking-tight text-slate-900">
+            {{ isTrashView() ? 'Trash' : 'Gallery' }}
+          </h1>
+          <p class="text-xs text-slate-500 mt-0.5">
+            {{ isTrashView()
+              ? 'Deleted items remain recoverable until 11:55 PM IST today, or purge immediately.'
+              : 'All your photos and videos organized in calm chronological order.' }}
+          </p>
         </div>
-        <div
-          class="flex items-center gap-3 bg-slate-800 px-4 py-3 rounded-lg border border-slate-700"
-          >
-          <div>
-            <p class="text-xs text-slate-400">Storage Used</p>
-            <p class="text-lg font-bold text-blue-400">{{ storageUsage()?.formatted?.totalFormatted || '—' }}</p>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            (click)="toggleSelectionMode()"
+            [attr.aria-pressed]="selectionMode()"
+            [class]="selectionMode()
+              ? 'border-slate-900 bg-slate-900 text-white hover:bg-slate-800'
+              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'"
+            class="rounded-lg border px-3.5 py-2 text-sm font-medium transition cursor-pointer">
+            {{ selectionMode() ? 'Done Selecting' : 'Select Multiple' }}
+          </button>
+
+          @if (!isTrashView()) {
+            <button
+              type="button"
+              (click)="uploadModalOpen.set(true)"
+              class="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 transition cursor-pointer">
+              + Upload
+            </button>
+          }
+        </div>
+      </div>
+
+      <!-- View Switcher + Filter Strip (unboxed on canvas) -->
+      @if (!isTrashView()) {
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-1.5">
+            @for (tab of [
+              { id: 'all-media', label: 'All Media' },
+              { id: 'daily', label: 'Daily' },
+              { id: 'monthly', label: 'Monthly' },
+              { id: 'yearly', label: 'Yearly' }
+            ]; track tab.id) {
+              <button
+                type="button"
+                (click)="selectView($any(tab.id))"
+                [class]="activeView() === tab.id ? 'bg-slate-900 border border-slate-900 text-white shadow-2xs' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 hover:text-slate-900 shadow-2xs'"
+                class="rounded-lg px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer">
+                {{ tab.label }}
+              </button>
+            }
           </div>
-          <div class="text-3xl">💾</div>
-        </div>
-      </div>
 
-      <!-- Info Message -->
-      <div class="bg-blue-500/10 border border-blue-500/30 rounded-lg p-4 flex gap-3">
-        <div class="text-xl flex-shrink-0">ℹ️</div>
-        <div class="text-sm text-blue-200">
-          <p class="font-semibold mb-1">Pay-as-you-use storage model</p>
-          <p>You can upload unlimited files and only pay for what you use (charged by byte-days)</p>
-        </div>
-      </div>
-    </div>
+          <!-- Date Range Picker + Sort ONLY shown in All Media (Image 6 rule) -->
+          @if (activeView() === 'all-media') {
+            <div class="flex flex-wrap items-center gap-2">
+              <app-date-range-picker
+                [value]="dateRange()"
+                (rangeChange)="onDateRangeSelected($event)">
+              </app-date-range-picker>
 
-    <!-- Tabs -->
-    <div class="flex gap-2 border-b border-slate-700">
-      <button
-        (click)="activeTab.set('timeline')"
-        [class.text-blue-400]="activeTab() === 'timeline'"
-        [class.border-b-2]="activeTab() === 'timeline'"
-        [class.border-blue-500]="activeTab() === 'timeline'"
-        [class.text-slate-400]="activeTab() !== 'timeline'"
-        class="px-4 py-3 font-medium transition"
-        >
-        📅 Timeline
-      </button>
-      <button
-        (click)="activeTab.set('upload')"
-        [class.text-blue-400]="activeTab() === 'upload'"
-        [class.border-b-2]="activeTab() === 'upload'"
-        [class.border-blue-500]="activeTab() === 'upload'"
-        [class.text-slate-400]="activeTab() !== 'upload'"
-        class="px-4 py-3 font-medium transition"
-        >
-        ⬆️ Upload
-      </button>
-      <button
-        (click)="activeTab.set('stats')"
-        [class.text-blue-400]="activeTab() === 'stats'"
-        [class.border-b-2]="activeTab() === 'stats'"
-        [class.border-blue-500]="activeTab() === 'stats'"
-        [class.text-slate-400]="activeTab() !== 'stats'"
-        class="px-4 py-3 font-medium transition"
-        >
-        📊 Stats
-      </button>
-    </div>
+              @if (customRangeEnabled()) {
+                <button
+                  type="button"
+                  (click)="clearDateRangeFilter()"
+                  class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-2xs hover:bg-slate-100 cursor-pointer">
+                  Clear Dates
+                </button>
+              }
 
-    <!-- Tab Content -->
-    <div>
-      <!-- Timeline Tab -->
-      @if (activeTab() === 'timeline') {
-        <div class="space-y-6">
-          <app-timeline-view
-            (preview)="onMediaPreview($event)"
-            (delete)="onMediaDelete($event)"
-          ></app-timeline-view>
-        </div>
-      }
-
-      <!-- Upload Tab -->
-      @if (activeTab() === 'upload') {
-        <div class="space-y-6">
-          <app-media-upload
-            (uploadComplete)="onUploadComplete($event)"
-          ></app-media-upload>
-        </div>
-      }
-
-      <!-- Stats Tab -->
-      @if (activeTab() === 'stats') {
-        <div class="space-y-6">
-          @if (storageUsage(); as usage) {
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              <!-- Total Storage -->
-              <div class="bg-slate-800/50 border border-slate-700 rounded-lg p-6">
-                <div class="flex items-center justify-between">
-                  <div>
-                    <p class="text-slate-400 text-sm mb-1">Total Storage</p>
-                    <p class="text-3xl font-bold text-blue-400">
-                      {{ usage.formatted.totalFormatted }}
-                    </p>
-                  </div>
-                  <div class="text-4xl opacity-30">💾</div>
-                </div>
-              </div>
-              <!-- File Count -->
-              <div class="bg-slate-800/50 border border-slate-700 rounded-lg p-6">
-                <div class="flex items-center justify-between">
-                  <div>
-                    <p class="text-slate-400 text-sm mb-1">Total Files</p>
-                    <p class="text-3xl font-bold text-purple-400">
-                      {{ usage.fileCount }}
-                    </p>
-                  </div>
-                  <div class="text-4xl opacity-30">📷</div>
-                </div>
-              </div>
-              <!-- Images Storage -->
-              <div class="bg-slate-800/50 border border-slate-700 rounded-lg p-6">
-                <div class="flex items-center justify-between">
-                  <div>
-                    <p class="text-slate-400 text-sm mb-1">Images</p>
-                    <p class="text-3xl font-bold text-green-400">
-                      {{ usage.formatted.imageFormatted }}
-                    </p>
-                  </div>
-                  <div class="text-4xl opacity-30">🖼️</div>
-                </div>
-              </div>
-              <!-- Videos Storage -->
-              <div class="bg-slate-800/50 border border-slate-700 rounded-lg p-6">
-                <div class="flex items-center justify-between">
-                  <div>
-                    <p class="text-slate-400 text-sm mb-1">Videos</p>
-                    <p class="text-3xl font-bold text-orange-400">
-                      {{ usage.formatted.videoFormatted }}
-                    </p>
-                  </div>
-                  <div class="text-4xl opacity-30">🎬</div>
-                </div>
-              </div>
-              <!-- Average File Size -->
-              <div class="bg-slate-800/50 border border-slate-700 rounded-lg p-6">
-                <div class="flex items-center justify-between">
-                  <div>
-                    <p class="text-slate-400 text-sm mb-1">Avg File Size</p>
-                    <p class="text-3xl font-bold text-indigo-400">
-                      {{ averageFileSize() }}
-                    </p>
-                  </div>
-                  <div class="text-4xl opacity-30">📏</div>
-                </div>
-              </div>
-              <!-- Storage Efficiency -->
-              <div class="bg-slate-800/50 border border-slate-700 rounded-lg p-6">
-                <div class="flex items-center justify-between">
-                  <div>
-                    <p class="text-slate-400 text-sm mb-1">Billing Model</p>
-                    <p class="text-2xl font-bold text-yellow-400">Pay-as-you-use</p>
-                  </div>
-                  <div class="text-4xl opacity-30">💰</div>
-                </div>
-              </div>
-            </div>
-          } @else {
-            <div class="text-center py-16 bg-slate-800/20 border border-slate-700/50 rounded-lg">
-              <div class="text-5xl mb-4">📊</div>
-              <p class="text-slate-400">No storage data available yet</p>
+              <select
+                aria-label="Sort gallery media"
+                [ngModel]="sortOrder()"
+                (ngModelChange)="onSortChange($event)"
+                class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-2xs outline-none focus:border-slate-900">
+                <option value="newest">Newest First</option>
+                <option value="oldest">Oldest First</option>
+              </select>
             </div>
           }
-          <!-- Message about billing -->
-          <div class="bg-slate-800/50 border border-slate-700 rounded-lg p-6 space-y-3">
-            <h3 class="font-semibold text-lg">How You're Charged</h3>
-            <p class="text-slate-300 text-sm">
-              Every file you upload is tracked in our storage ledger. You pay for the storage based on:
-            </p>
-            <ul class="space-y-2 text-sm text-slate-300 list-disc list-inside">
-              <li>File size in bytes</li>
-              <li>Number of days the file was stored</li>
-              <li>Current storage rate (varies by plan)</li>
-            </ul>
-            <p class="text-xs text-slate-400 pt-2">
-              When you delete a file, you stop being charged for it from that day forward.
-            </p>
-          </div>
         </div>
       }
-    </div>
+
+      <!-- Content Area -->
+      @if (activeView() === 'all-media' || isTrashView()) {
+        @if (gallery.loading() && mediaItems().length === 0) {
+          <div class="rounded-2xl border border-slate-200 bg-white p-12 text-center">
+            <p class="text-sm text-slate-500">Loading your media...</p>
+          </div>
+        } @else if (loadError() && mediaItems().length === 0) {
+          <div class="rounded-2xl border border-rose-200 bg-white p-10 text-center">
+            <h3 class="text-base font-semibold text-slate-900">Unable to load gallery</h3>
+            <p class="mt-2 text-sm text-slate-600">{{ loadError() }}</p>
+            <button
+              type="button"
+              (click)="refreshAll()"
+              class="mt-5 inline-flex items-center rounded-xl bg-[#0f172a] px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition">
+              Retry
+            </button>
+          </div>
+        } @else if (mediaItems().length === 0) {
+          <app-ui-empty-state
+            [title]="isTrashView() ? 'Trash is Empty' : 'Your gallery is empty'"
+            [description]="isTrashView()
+              ? 'Items you delete appear here until midnight IST cleanup.'
+              : 'Upload photos and videos up to 10 GB per file to build your private gallery.'"
+            [actionLabel]="isTrashView() ? '' : '+ Upload Media'"
+            (action)="uploadModalOpen.set(true)">
+            <svg icon class="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+          </app-ui-empty-state>
+        } @else {
+          <div class="columns-1 sm:columns-2 md:columns-3 lg:columns-4 gap-4">
+            @for (item of mediaItems(); track item.id) {
+              <app-media-item
+                [media]="item"
+                [selectable]="selectionMode()"
+                [selected]="selectedIds().has(item.id)"
+                [trashed]="isTrashView()"
+                (preview)="onMediaPreview($event)"
+                (delete)="onDeleteMedia($event)"
+                (restore)="onRestoreMedia($event)"
+                (permanentDelete)="promptPermanentDelete([$event])"
+                (toggleFavorite)="onToggleFavorite($event)"
+                (selectionToggled)="toggleSelectItem($event)">
+              </app-media-item>
+            }
+          </div>
+
+          @if (gallery.hasMoreMedia()) {
+            <div class="text-center pt-2">
+              <button
+                type="button"
+                (click)="loadCurrentMediaGrid(nextMediaPage())"
+                class="rounded-lg border border-slate-200 bg-white px-5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer">
+                Load More Media
+              </button>
+            </div>
+          }
+        }
+      } @else {
+        <app-timeline-view
+          [viewMode]="$any(activeView())"
+          [typeFilter]="typeParam()"
+          [favoritesOnly]="favoritesParam()"
+          [selectionMode]="selectionMode()"
+          [selectedIds]="selectedIds()"
+          (preview)="onMediaPreview($event)"
+          (delete)="onDeleteMedia($event)"
+          (toggleFavorite)="onToggleFavorite($event)"
+          (selectionToggled)="toggleSelectItem($event)">
+        </app-timeline-view>
+      }
+    </section>
   </div>
 </app-layout>
 
-<!-- Media Preview Modal -->
-@if (isPreviewOpen()) {
-  <app-media-preview-modal
-    [isOpen]="isPreviewOpen()"
-    [media]="selectedMedia()"
-    (closeModal)="closePreview()"
-  ></app-media-preview-modal>
-}
+<app-upload-modal
+  [open]="uploadModalOpen()"
+  [target]="{ kind: 'gallery' }"
+  targetLabel="Gallery"
+  (uploadsFinished)="onUploadsFinished($event)"
+  (closed)="uploadModalOpen.set(false)">
+</app-upload-modal>
+
+<app-media-preview-modal
+  [isOpen]="isPreviewOpen()"
+  [media]="selectedMedia()"
+  (mediaUpdated)="onMediaUpdated($event)"
+  (deleteRequested)="onDeleteMedia($event.id)"
+  (restoreRequested)="onRestoreMedia($event.id)"
+  (permanentDeleteRequested)="promptPermanentDelete([$event.id])"
+  (shareRequested)="shareTargetMedia.set($event)"
+  (closeModal)="closePreview()">
+</app-media-preview-modal>
+
+<app-share-modal
+  [open]="shareTargetMedia() !== null"
+  mode="gallery-media"
+  [mediaItem]="shareTargetMedia()"
+  (closed)="shareTargetMedia.set(null)">
+</app-share-modal>
+
+<app-confirm-dialog
+  [open]="confirmTrashOpen()"
+  [title]="pendingTrashIds().length > 1 ? 'Delete Selected Media?' : 'Delete Media?'"
+  [message]="pendingTrashIds().length > 1
+    ? 'Are you sure you want to move ' + pendingTrashIds().length + ' selected items to Trash? They can be restored until the nightly purge.'
+    : 'Are you sure you want to move this media item to Trash? It can be restored until the nightly purge.'"
+  confirmLabel="Move to Trash"
+  cancelLabel="Cancel"
+  [destructive]="true"
+  (confirmed)="confirmTrashDelete()"
+  (cancelled)="cancelTrashDelete()">
+</app-confirm-dialog>
+
+<app-confirm-dialog
+  [open]="confirmPermanentOpen()"
+  title="Permanently Delete Media?"
+  [message]="'This action cannot be undone. ' + pendingPermanentIds().length + ' item(s) will be permanently erased from storage immediately.'"
+  confirmLabel="Delete Forever"
+  cancelLabel="Cancel"
+  [destructive]="true"
+  (confirmed)="confirmPermanentDelete()"
+  (cancelled)="confirmPermanentOpen.set(false)">
+</app-confirm-dialog>
+
+<app-purge-window-notice-dialog
+  [open]="purgeNotice().open"
+  [message]="purgeNotice().message"
+  [resumesAt]="purgeNotice().resumesAt"
+  [allowPermanentDeleteNow]="!!purgeNotice().retryPermanentIds?.length"
+  (permanentDeleteRequested)="purgeNotice().retryPermanentIds?.length ? promptPermanentDelete(purgeNotice().retryPermanentIds!) : null; purgeNotice.set({ open: false, message: '' })"
+  (closed)="purgeNotice.set({ open: false, message: '' })">
+</app-purge-window-notice-dialog>
+
+<app-floating-selection-bar
+  [open]="selectionMode()"
+  [selectedCount]="selectedCount()"
+  [totalVisibleCount]="visibleMediaIds().length"
+  [busy]="bulkBusy()"
+  toolbarLabel="Gallery selection actions"
+  [showFavorite]="!isTrashView()"
+  [showDownload]="!isTrashView()"
+  [downloadMode]="downloadMode()"
+  [showRestore]="isTrashView()"
+  [showDelete]="true"
+  [deleteLabel]="isTrashView() ? 'Delete Permanently' : 'Move to Trash'"
+  (selectAll)="selectAllVisible()"
+  (clear)="deselectAll()"
+  (closeRequested)="clearSelection()"
+  (favoriteRequested)="bulkFavoriteSelected(true)"
+  (downloadModeChange)="downloadMode.set($event)"
+  (downloadRequested)="downloadSelected()"
+  (restoreRequested)="bulkRestoreSelected()"
+  (deleteRequested)="isTrashView() ? promptPermanentDelete(selectedIdsArray()) : bulkTrashSelected()"
+></app-floating-selection-bar>

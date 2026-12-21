@@ -6,8 +6,10 @@ import com.example.Media.api.dto.response.MediaTypeSummaryProjection;
 import com.example.Media.api.dto.response.StorageUsageLedgerResponse;
 import com.example.Media.api.dto.response.StorageUsageResponse;
 import com.example.Media.application.service.interfaces.IMediaAuthorizationService;
+import com.example.Media.application.service.interfaces.IMediaQuotaService;
 import com.example.Media.application.service.interfaces.IMediaTelemetryService;
 import com.example.Media.infrastructure.mapper.MediaMapper;
+import com.example.Media.infrastructure.persistence.document.StorageUsageLedgerDocument;
 import com.example.Media.infrastructure.persistence.repository.StorageUsageLedgerRepository;
 import com.example.Media.shared.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
@@ -38,8 +40,9 @@ public class MediaTelemetryServiceImpl implements IMediaTelemetryService {
     private final StorageUsageLedgerRepository ledgerRepository;
     private final MediaMapper mediaMapper;
     private final IMediaAuthorizationService authorizationService;
+    private final IMediaQuotaService mediaQuotaService;
 
-    @Value("${media.storage.limit.bytes:10737418240}")
+    @Value("${media.storage.limit.bytes:107374182400}")
     private long storageLimitBytes;
 
     @Override
@@ -54,8 +57,9 @@ public class MediaTelemetryServiceImpl implements IMediaTelemetryService {
     @Override
     public StorageUsageResponse getStorageUsage(String userId) {
         long usedBytes = getStorageUsageBytes(userId);
-        double pct = storageLimitBytes > 0 ? (usedBytes * 100.0) / storageLimitBytes : 0.0;
-        return new StorageUsageResponse(userId, usedBytes, storageLimitBytes, pct);
+        long effectiveLimit = mediaQuotaService.resolveEffectiveDisplayLimitBytes(userId);
+        double pct = effectiveLimit > 0 ? (usedBytes * 100.0) / effectiveLimit : 0.0;
+        return new StorageUsageResponse(userId, usedBytes, effectiveLimit, pct);
     }
 
     @Override
@@ -70,19 +74,32 @@ public class MediaTelemetryServiceImpl implements IMediaTelemetryService {
 
     @Override
     public List<StorageUsageLedgerResponse> getStorageLedger(String userId, Instant start, Instant end) {
-        return getStorageLedger(userId, start, end, 0, MAX_LEDGER_PAGE_SIZE).getContent();
+        return getStorageLedger(userId, start, end, false);
+    }
+
+    @Override
+    public List<StorageUsageLedgerResponse> getStorageLedger(String userId, Instant start, Instant end, boolean strictPeriod) {
+        return getStorageLedger(userId, start, end, 0, MAX_LEDGER_PAGE_SIZE, strictPeriod).getContent();
     }
 
     @Override
     public Page<StorageUsageLedgerResponse> getStorageLedger(String userId, Instant startDate, Instant endDate, int page, int size) {
+        return getStorageLedger(userId, startDate, endDate, page, size, false);
+    }
+
+    @Override
+    public Page<StorageUsageLedgerResponse> getStorageLedger(
+            String userId, Instant startDate, Instant endDate, int page, int size, boolean strictPeriod) {
         Instant start = startDate != null ? startDate : Instant.EPOCH;
         Instant end = endDate != null ? endDate : Instant.now();
         Pageable pageable = PageRequest.of(
                 Math.max(0, page),
                 Math.min(MAX_LEDGER_PAGE_SIZE, Math.max(1, size)),
                 Sort.by(Sort.Direction.ASC, "id"));
-        return ledgerRepository.findActiveLedgerInPeriodForUser(userId, start, end, pageable)
-                .map(mediaMapper::toLedgerResponse);
+        Page<StorageUsageLedgerDocument> ledgerPage = strictPeriod
+                ? ledgerRepository.findPeriodActivityLedgerForUser(userId, start, end, pageable)
+                : ledgerRepository.findActiveLedgerInPeriodForUser(userId, start, end, pageable);
+        return ledgerPage.map(mediaMapper::toLedgerResponse);
     }
 
     @Override
@@ -126,16 +143,34 @@ public class MediaTelemetryServiceImpl implements IMediaTelemetryService {
 
     @Override
     public List<CategorySummaryProjection> aggregateCategorySummary(String userId, Instant startDate, Instant endDate) {
+        return aggregateCategorySummary(userId, startDate, endDate, false);
+    }
+
+    @Override
+    public List<CategorySummaryProjection> aggregateCategorySummary(
+            String userId, Instant startDate, Instant endDate, boolean strictPeriod) {
         Instant effectiveStart = startDate != null ? startDate : Instant.EPOCH;
         Instant effectiveEnd = endDate != null ? endDate : Instant.now();
-        return ledgerRepository.aggregateCategorySummary(userId, effectiveStart, effectiveEnd, Instant.now());
+        Instant now = Instant.now();
+        return strictPeriod
+                ? ledgerRepository.aggregateCategorySummaryUploadedInPeriod(userId, effectiveStart, effectiveEnd, now)
+                : ledgerRepository.aggregateCategorySummary(userId, effectiveStart, effectiveEnd, now);
     }
 
     @Override
     public List<MediaTypeSummaryProjection> aggregateMediaTypeSummary(String userId, Instant startDate, Instant endDate) {
+        return aggregateMediaTypeSummary(userId, startDate, endDate, false);
+    }
+
+    @Override
+    public List<MediaTypeSummaryProjection> aggregateMediaTypeSummary(
+            String userId, Instant startDate, Instant endDate, boolean strictPeriod) {
         Instant effectiveStart = startDate != null ? startDate : Instant.EPOCH;
         Instant effectiveEnd = endDate != null ? endDate : Instant.now();
-        return ledgerRepository.aggregateMediaTypeSummary(userId, effectiveStart, effectiveEnd, Instant.now());
+        Instant now = Instant.now();
+        return strictPeriod
+                ? ledgerRepository.aggregateMediaTypeSummaryUploadedInPeriod(userId, effectiveStart, effectiveEnd, now)
+                : ledgerRepository.aggregateMediaTypeSummary(userId, effectiveStart, effectiveEnd, now);
     }
 
     @Override

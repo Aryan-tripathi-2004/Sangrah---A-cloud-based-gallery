@@ -1,0 +1,58 @@
+<p class="inclusively-hidden">Screen reader notifications</p>
+<div id="sangrah-live-announcer" aria-live="polite" class="inclusively-hidden">
+  @if (latestAnnouncement(); as msg) {
+    <span>{{ msg }}</span>
+  }
+</div>
+
+<div
+  #toastHost
+  popover="manual"
+  role="region"
+  aria-label="Notifications"
+  [style.position]="'fixed'"
+  [style.top]="'auto'"
+  [style.right]="'1.25rem'"
+  [style.bottom]="'1.25rem'"
+  [style.left]="'auto'"
+  [style.margin]="'0'"
+  [style.border]="'0'"
+  [style.padding]="'0'"
+  [style.background]="'transparent'"
+  [style.overflow]="'visible'"
+  class="fixed bottom-5 right-5 z-50 flex flex-col gap-3 w-[calc(100vw-2.5rem)] sm:w-full max-w-sm pointer-events-none">
+  @for (toast of toasts(); track toast.id) {
+    <div
+      (focusin)="toastService.pauseTimer(toast.id)"
+      (focusout)="toastService.resumeTimer(toast.id)"
+      (mouseenter)="toastService.pauseTimer(toast.id)"
+      (mouseleave)="toastService.resumeTimer(toast.id)"
+      [class]="containerClass(toast)"
+      class="pointer-events-auto rounded-xl border bg-white p-4 shadow-lg flex items-start gap-3 transition">
+      <span [class]="dotClass(toast)" class="mt-1 h-2.5 w-2.5 rounded-full shrink-0" aria-hidden="true"></span>
+      <div class="flex-1 min-w-0">
+        @if (toast.title) {
+          <p class="text-sm font-semibold text-slate-900">{{ toast.title }}</p>
+        }
+        <p class="text-sm text-slate-600 break-words">{{ toast.message }}</p>
+        @if (toast.actionLabel && toast.onAction) {
+          <button
+            type="button"
+            (click)="triggerAction(toast)"
+            class="mt-2 inline-flex items-center text-xs font-semibold text-slate-900 underline underline-offset-2 hover:text-slate-700 cursor-pointer">
+            {{ toast.actionLabel }}
+          </button>
+        }
+      </div>
+      <button
+        type="button"
+        (click)="toastService.dismiss(toast.id)"
+        aria-label="Close notification"
+        class="shrink-0 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition cursor-pointer">
+        <svg class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
+        </svg>
+      </button>
+    </div>
+  }
+</div>

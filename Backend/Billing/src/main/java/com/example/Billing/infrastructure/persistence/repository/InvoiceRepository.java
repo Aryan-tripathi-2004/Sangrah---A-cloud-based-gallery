@@ -20,6 +20,14 @@ public interface InvoiceRepository extends MongoRepository<InvoiceDocument, Stri
     @Query(value = "{ 'userId': ?0 }", fields = "{ 'pdfContent': 0 }")
     Page<InvoiceDocument> findByUserIdOrderByIssuedDateDesc(String userId, Pageable pageable);
 
+    @Query(value = "{ 'userId': ?0, $or: [ { 'billingPeriod.startDate': { $lte: ?2 }, 'billingPeriod.endDate': { $gte: ?1 } }, { 'billingPeriod': null, 'issuedDate': { $gte: ?1, $lte: ?2 } } ] }", fields = "{ 'pdfContent': 0 }")
+    Page<InvoiceDocument> findByUserIdAndPeriodOverlapOrderByIssuedDateDesc(
+        String userId,
+        Instant startDate,
+        Instant endDate,
+        Pageable pageable
+    );
+
     @Query(value = "{ 'userId': ?0, 'billingPeriod.startDate': { $gte: ?1, $lte: ?2 } }", fields = "{ 'pdfContent': 0 }")
     List<InvoiceDocument> findByUserIdAndBillingPeriod_StartDateBetween(
         String userId,
@@ -39,4 +47,6 @@ public interface InvoiceRepository extends MongoRepository<InvoiceDocument, Stri
     long countByUserIdAndStatus(String userId, InvoiceStatus status);
 
     List<InvoiceDocument> findByPaymentIntentId(String paymentIntentId);
+
+    long deleteAllByUserId(String userId);
 }

@@ -8,6 +8,7 @@ public record AuthUserDataResponse(
         String userId,
         String email,
         String displayName,
+        String username,
         String avatarUrl
 ) {
     public String resolvedUserId() {

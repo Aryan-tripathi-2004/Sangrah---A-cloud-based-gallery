@@ -1,328 +1,297 @@
-<div class="space-y-6">
-  <!-- Approval Header -->
-  <div class="flex items-center justify-between">
+<div class="space-y-5">
+  <div class="flex flex-wrap items-center justify-between gap-3">
     <div>
-      <h2 class="text-2xl font-bold">Media Approvals</h2>
-      <p class="text-slate-400">Review and approve/reject submissions</p>
+      <h3 class="text-base font-semibold text-[#0f172a]">Media Upload Queue</h3>
+      <p class="text-xs text-[#64748b]">Approve uploads immediately or reject with an optional note.</p>
     </div>
-    <div class="bg-blue-500/10 border border-blue-500/30 rounded-lg px-4 py-2">
-      <p class="text-sm">
-        <span class="font-semibold text-blue-400">{{ pendingCount }}</span>
-        <span class="text-blue-300">pending</span>
-      </p>
-    </div>
+    <span class="rounded-full border border-[#e2e8f0] bg-[#f8fafc] px-3 py-1 text-xs font-semibold text-[#0f172a]">
+      {{ pendingCount() }} pending upload{{ pendingCount() === 1 ? '' : 's' }}
+    </span>
   </div>
 
-  <!-- Two Views: Uploaders List or Media List -->
+  @if (!selectedUploader()) {
+    <div class="flex flex-wrap gap-2 border-b border-[#e2e8f0] pb-3">
+      <button
+        type="button"
+        (click)="filterStatus.set('PENDING')"
+        class="cursor-pointer rounded-xl px-3.5 py-1.5 text-xs font-semibold transition"
+        [class.bg-[#0f172a]]="filterStatus() === 'PENDING'"
+        [class.text-white]="filterStatus() === 'PENDING'"
+        [class.bg-[#f8fafc]]="filterStatus() !== 'PENDING'"
+        [class.text-[#64748b]]="filterStatus() !== 'PENDING'"
+      >
+        Has Pending
+      </button>
+      <button
+        type="button"
+        (click)="filterStatus.set('APPROVED')"
+        class="cursor-pointer rounded-xl px-3.5 py-1.5 text-xs font-semibold transition"
+        [class.bg-[#0f172a]]="filterStatus() === 'APPROVED'"
+        [class.text-white]="filterStatus() === 'APPROVED'"
+        [class.bg-[#f8fafc]]="filterStatus() !== 'APPROVED'"
+        [class.text-[#64748b]]="filterStatus() !== 'APPROVED'"
+      >
+        Approved Uploaders
+      </button>
+      <button
+        type="button"
+        (click)="filterStatus.set('all')"
+        class="cursor-pointer rounded-xl px-3.5 py-1.5 text-xs font-semibold transition"
+        [class.bg-[#0f172a]]="filterStatus() === 'all'"
+        [class.text-white]="filterStatus() === 'all'"
+        [class.bg-[#f8fafc]]="filterStatus() !== 'all'"
+        [class.text-[#64748b]]="filterStatus() !== 'all'"
+      >
+        All Contributors
+      </button>
+    </div>
 
-  <!-- View 1: List of Uploaders (default view) -->
-  @if (!selectedUploader) {
-    <div>
-      <!-- Filter Tabs -->
-      <div class="flex gap-3 border-b border-slate-800 mb-6">
-        <button
-          (click)="filterStatus = 'all'"
-          [class.border-b-2]="filterStatus === 'all'"
-          [class.border-blue-500]="filterStatus === 'all'"
-          [class.text-blue-400]="filterStatus === 'all'"
-          class="px-4 py-3 font-semibold transition hover:text-slate-100"
-          >
-          All Uploaders
-        </button>
-        <button
-          (click)="filterStatus = 'PENDING'"
-          [class.border-b-2]="filterStatus === 'PENDING'"
-          [class.border-blue-500]="filterStatus === 'PENDING'"
-          [class.text-blue-400]="filterStatus === 'PENDING'"
-          class="px-4 py-3 font-semibold transition hover:text-slate-100"
-          >
-          ⏳ Has Pending
-        </button>
-        <button
-          (click)="filterStatus = 'APPROVED'"
-          [class.border-b-2]="filterStatus === 'APPROVED'"
-          [class.border-blue-500]="filterStatus === 'APPROVED'"
-          [class.text-green-400]="filterStatus === 'APPROVED'"
-          class="px-4 py-3 font-semibold transition hover:text-slate-100"
-          >
-          ✅ All Approved
-        </button>
+    @if (filteredUploaders().length === 0) {
+      <div class="rounded-2xl border border-dashed border-[#cbd5e1] bg-[#f8fafc] p-8 text-center">
+        <p class="text-sm font-semibold text-[#0f172a]">No media uploads in this queue</p>
+        <p class="mt-1 text-xs text-[#64748b]">Guest submissions awaiting review will be grouped by contributor here.</p>
       </div>
-      <!-- Uploaders Grid -->
-      @if (getFilteredUploaders().length > 0) {
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          @for (group of getFilteredUploaders(); track group.uploaderId) {
-            <div
-              (click)="selectedUploader = group"
-              class="rounded-lg bg-slate-800/30 border border-slate-700/50 hover:border-blue-500 cursor-pointer transition p-6 space-y-4">
-              <!-- Uploader Info -->
-              <div class="flex items-center gap-3">
-                <app-user-avatar
-                  [name]="getUploaderDisplayName(group)"
-                  [avatarUrl]="group.uploaderAvatarUrl"
-                  size="lg"
-                  tone="indigo"
-                  [decorative]="true" />
-                <p class="text-lg font-bold truncate">{{ getUploaderDisplayName(group) }}</p>
-              </div>
-              <!-- Media Counts -->
-              <div class="grid grid-cols-3 gap-3">
-                <div class="bg-slate-900/50 rounded p-3 text-center">
-                  <p class="text-2xl font-bold text-yellow-400">{{ group.pendingCount }}</p>
-                  <p class="text-xs text-slate-400">Pending</p>
-                </div>
-                <div class="bg-slate-900/50 rounded p-3 text-center">
-                  <p class="text-2xl font-bold text-green-400">{{ group.approvedCount }}</p>
-                  <p class="text-xs text-slate-400">Approved</p>
-                </div>
-                <div class="bg-slate-900/50 rounded p-3 text-center">
-                  <p class="text-2xl font-bold text-red-400">{{ group.rejectedCount }}</p>
-                  <p class="text-xs text-slate-400">Rejected</p>
-                </div>
-              </div>
-              <!-- Click Hint -->
-              <p class="text-xs text-blue-400 text-center">Click to view media →</p>
-            </div>
-          }
-        </div>
-      }
-      <!-- Load More Uploaders / Submissions -->
-      @if (hasMore()) {
-        <div class="flex justify-center pt-6 pb-2">
+    } @else {
+      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        @for (group of filteredUploaders(); track group.uploaderId) {
           <button
             type="button"
-            (click)="loadMore()"
-            [disabled]="isLoading()"
-            class="px-6 py-2.5 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 hover:border-slate-600 text-slate-200 text-sm font-semibold transition-all duration-200 shadow-sm hover:shadow flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
-            @if (isLoading()) {
-              <span class="inline-block w-4 h-4 border-2 border-slate-400 border-t-transparent rounded-full animate-spin"></span>
-              <span>Loading submissions...</span>
-            } @else {
-              <span>Load More Submissions</span>
-            }
-          </button>
-        </div>
-      }
-      <!-- Empty State -->
-      @if (getFilteredUploaders().length === 0) {
-        <div class="text-center py-12 rounded-lg bg-slate-800/20 border border-slate-700/50">
-          <p class="text-5xl mb-4">📭</p>
-          <p class="text-slate-400">No submissions yet</p>
-        </div>
-      }
-    </div>
-  }
+            (click)="selectUploader(group)"
+            class="cursor-pointer rounded-2xl border border-[#e2e8f0] bg-white p-5 text-left transition hover:border-[#0f172a] hover:shadow-sm"
+          >
+            <div class="mb-4 flex items-center gap-3">
+              <app-user-avatar
+                [name]="getUploaderDisplayName(group)"
+                [avatarUrl]="group.uploaderAvatarUrl"
+                size="md"
+                tone="slate"
+                [decorative]="true"
+              />
+              <div class="min-w-0">
+                <p class="truncate text-sm font-semibold text-[#0f172a]">{{ getUploaderDisplayName(group) }}</p>
+                <p class="text-xs text-[#64748b]">{{ group.mediaList.length }} total submissions</p>
+              </div>
+            </div>
 
-  <!-- View 2: Selected Uploader's Media -->
-  @if (selectedUploader) {
-    <div>
-      <!-- Back Button & Uploader Header -->
-      <div class="flex items-center gap-4 mb-6">
-        <button
-          (click)="selectedUploader = null"
-          class="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg font-semibold transition">
-          ← Back to Uploaders
-        </button>
-        <div class="flex items-center gap-3">
-          <app-user-avatar
-            [name]="getUploaderDisplayName(selectedUploader)"
-            [avatarUrl]="selectedUploader.uploaderAvatarUrl"
-            size="lg"
-            tone="indigo"
-            [decorative]="true" />
-          <div>
-            <h3 class="text-xl font-bold">{{ getUploaderDisplayName(selectedUploader) }}</h3>
-            <p class="text-sm text-slate-400">{{ selectedUploader.mediaList.length }} submissions</p>
-          </div>
-        </div>
-      </div>
-      <!-- Filter Tabs for Media -->
-      <div class="flex gap-3 border-b border-slate-800 mb-6">
-        <button
-          (click)="mediaFilterStatus = 'all'"
-          [class.border-b-2]="mediaFilterStatus === 'all'"
-          [class.border-blue-500]="mediaFilterStatus === 'all'"
-          [class.text-blue-400]="mediaFilterStatus === 'all'"
-          class="px-4 py-3 font-semibold transition hover:text-slate-100"
-          >
-          All ({{ selectedUploader.mediaList.length }})
-        </button>
-        <button
-          (click)="mediaFilterStatus = 'PENDING'"
-          [class.border-b-2]="mediaFilterStatus === 'PENDING'"
-          [class.border-blue-500]="mediaFilterStatus === 'PENDING'"
-          [class.text-yellow-400]="mediaFilterStatus === 'PENDING'"
-          class="px-4 py-3 font-semibold transition hover:text-slate-100"
-          >
-          ⏳ Pending ({{ selectedUploader.pendingCount }})
-        </button>
-        <button
-          (click)="mediaFilterStatus = 'APPROVED'"
-          [class.border-b-2]="mediaFilterStatus === 'APPROVED'"
-          [class.border-blue-500]="mediaFilterStatus === 'APPROVED'"
-          [class.text-green-400]="mediaFilterStatus === 'APPROVED'"
-          class="px-4 py-3 font-semibold transition hover:text-slate-100"
-          >
-          ✅ Approved ({{ selectedUploader.approvedCount }})
-        </button>
-        <button
-          (click)="mediaFilterStatus = 'REJECTED'"
-          [class.border-b-2]="mediaFilterStatus === 'REJECTED'"
-          [class.border-blue-500]="mediaFilterStatus === 'REJECTED'"
-          [class.text-red-400]="mediaFilterStatus === 'REJECTED'"
-          class="px-4 py-3 font-semibold transition hover:text-slate-100"
-          >
-          ❌ Rejected ({{ selectedUploader.rejectedCount }})
-        </button>
-      </div>
-      <!-- Media Items with Preview -->
-      @if (getFilteredMediaFromUploader().length > 0) {
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          @for (media of getFilteredMediaFromUploader(); track media.mediaId) {
-            <div class="rounded-lg bg-slate-800/30 border border-slate-700/50 overflow-hidden">
-              <!-- Media Preview (Clickable) -->
-              <div class="h-48 bg-gradient-to-br from-blue-600/20 to-purple-600/20 flex items-center justify-center relative overflow-hidden"
-                (click)="openPreview(media)">
-                @if (isImage(media.mimeType, media.fileName) && !isMediaFailed(media.mediaId)) {
-                  <img [src]="getMediaUrl(media.mediaId)"
-                    [alt]="media.fileName" class="w-full h-full object-cover"
-                    (error)="onMediaLoadError(media.mediaId)">
-                }
-                @if (isVideo(media.mimeType, media.fileName) && !isMediaFailed(media.mediaId)) {
-                  <video class="w-full h-full object-cover" muted
-                    (error)="onMediaLoadError(media.mediaId)">
-                    <source [src]="getMediaUrl(media.mediaId)" />
-                  </video>
-                }
-                @if (isMediaFailed(media.mediaId) || (!isImage(media.mimeType, media.fileName) && !isVideo(media.mimeType, media.fileName))) {
-                  <div class="flex flex-col items-center justify-center text-slate-400 p-2">
-                    <span class="text-4xl mb-1">📄</span>
-                    <span class="text-xs text-center truncate max-w-[150px]">{{ media.fileName || 'Media' }}</span>
-                  </div>
-                }
+            <div class="grid grid-cols-3 gap-2 text-center">
+              <div class="rounded-xl bg-[#f8fafc] p-2">
+                <p class="text-base font-bold text-[#0f172a]">{{ group.pendingCount }}</p>
+                <p class="text-[11px] text-[#64748b]">Pending</p>
               </div>
-              <!-- Media Info -->
-              <div class="p-4">
-                <div class="flex items-start justify-between mb-3">
-                  <div class="flex-1">
-                    <p class="font-semibold truncate">{{ media.fileName }}</p>
-                    <p class="text-xs text-slate-400">{{ media.uploadedAt | date: 'short' }}</p>
-                  </div>
-                  <div class="ml-2">
-                    <span
-                      class="px-2 py-1 rounded text-xs font-semibold whitespace-nowrap"
-                    [ngClass]="{
-                      'bg-yellow-500/20 text-yellow-400': media.status === 'PENDING',
-                      'bg-green-500/20 text-green-400': media.status === 'APPROVED',
-                      'bg-red-500/20 text-red-400': media.status === 'REJECTED'
-                    }"
-                      >
-                      {{ media.status }}
-                    </span>
-                  </div>
-                </div>
-                <!-- Rejection Reason (if rejected) -->
-                @if (media.status === 'REJECTED' && media.reason) {
-                  <div class="bg-red-500/10 border border-red-500/30 rounded p-2 mb-3">
-                    <p class="text-xs text-red-300"><span class="font-semibold">Reason:</span> {{ media.reason }}</p>
-                  </div>
-                }
-                <!-- Action Buttons (only for PENDING) -->
-                @if (media.status === 'PENDING') {
-                  <div class="space-y-3">
-                    <!-- Approve Button -->
-                    <button
-                      (click)="onApprove(media.mediaId)"
-                      [disabled]="processingId === media.mediaId"
-                      class="w-full px-4 py-2 bg-green-600 hover:bg-green-700 disabled:bg-slate-600 rounded-lg font-semibold transition"
-                      >
-                      {{ processingId === media.mediaId ? 'Approving...' : '✅ Approve' }}
-                    </button>
-                    <!-- Reject Button -->
-                    <button
-                      (click)="showRejectForm(media.mediaId)"
-                      [disabled]="processingId === media.mediaId"
-                      class="w-full px-4 py-2 bg-red-600 hover:bg-red-700 disabled:bg-slate-600 rounded-lg font-semibold transition"
-                      >
-                      {{ rejectFormId === media.mediaId ? '❌ Cancel' : '❌ Reject' }}
-                    </button>
-                    <!-- Reject Form -->
-                    @if (rejectFormId === media.mediaId) {
-                      <div class="space-y-2 bg-slate-900/50 p-3 rounded">
-                        <input
-                          [(ngModel)]="rejectionReason"
-                          type="text"
-                          placeholder="Reason for rejection..."
-                          class="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded text-sm placeholder-slate-500"
-                          />
-                          <button
-                            (click)="confirmReject(media.mediaId)"
-                            [disabled]="!rejectionReason.trim() || processingId === media.mediaId"
-                            class="w-full px-3 py-2 bg-red-600 hover:bg-red-700 disabled:bg-slate-600 rounded text-sm font-semibold transition"
-                            >
-                            Confirm Rejection
-                          </button>
-                        </div>
-                      }
-                    </div>
-                  }
-                  <!-- Status Info (for already processed) -->
-                  @if (media.status === 'APPROVED') {
-                    <div class="px-4 py-2 bg-green-500/10 border border-green-500/30 rounded text-sm text-center text-green-300">
-                      Approved and visible
-                    </div>
-                  }
-                  @if (media.status === 'REJECTED') {
-                    <div class="px-4 py-2 bg-red-500/10 border border-red-500/30 rounded text-sm text-center text-red-300">
-                      Not visible to public
-                    </div>
-                  }
-                  <!-- Delete Button (always available) -->
-                  <button
-                    (click)="deleteMedia(media.mediaId)"
-                    [disabled]="processingId === media.mediaId"
-                    class="w-full px-4 py-2 bg-red-600/20 hover:bg-red-600/30 border border-red-600/50 text-red-400 rounded-lg font-semibold transition text-sm mt-3"
-                    >
-                    {{ processingId === media.mediaId ? 'Deleting...' : 'Delete Media' }}
-                  </button>
-                </div>
+              <div class="rounded-xl bg-emerald-50 p-2">
+                <p class="text-base font-bold text-emerald-700">{{ group.approvedCount }}</p>
+                <p class="text-[11px] text-emerald-700">Approved</p>
               </div>
-            }
-          </div>
+              <div class="rounded-xl bg-red-50 p-2">
+                <p class="text-base font-bold text-red-700">{{ group.rejectedCount }}</p>
+                <p class="text-[11px] text-red-700">Rejected</p>
+              </div>
+            </div>
+          </button>
         }
-        <!-- Load More Submissions -->
-        @if (hasMore()) {
-          <div class="flex justify-center pt-6 pb-2">
+      </div>
+    }
+  } @else {
+    <div class="space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-4 py-3">
+        <div class="flex items-center gap-3">
+          <button
+            type="button"
+            (click)="selectUploader(null)"
+            class="cursor-pointer rounded-lg border border-[#e2e8f0] bg-white px-3 py-1.5 text-xs font-medium text-[#334155] hover:bg-slate-50"
+          >
+            &larr; All Contributors
+          </button>
+          <span class="text-sm font-semibold text-[#0f172a]">
+            {{ getUploaderDisplayName(selectedUploader()) }}
+          </span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            (click)="toggleSelectAllPending()"
+            class="cursor-pointer rounded-lg border border-[#e2e8f0] bg-white px-3 py-1.5 text-xs font-medium text-[#334155] hover:bg-slate-50"
+          >
+            Toggle Pending Selection
+          </button>
+          @if (selectedCount() > 0) {
             <button
               type="button"
-              (click)="loadMore()"
-              [disabled]="isLoading()"
-              class="px-6 py-2.5 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 hover:border-slate-600 text-slate-200 text-sm font-semibold transition-all duration-200 shadow-sm hover:shadow flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
-              @if (isLoading()) {
-                <span class="inline-block w-4 h-4 border-2 border-slate-400 border-t-transparent rounded-full animate-spin"></span>
-                <span>Loading submissions...</span>
-              } @else {
-                <span>Load More Submissions</span>
-              }
+              (click)="bulkApproveSelected()"
+              [disabled]="bulkProcessing()"
+              class="cursor-pointer rounded-lg bg-[#0f172a] px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+            >
+              Approve ({{ selectedCount() }})
             </button>
-          </div>
+            <button
+              type="button"
+              (click)="openRejectModal(selectedIdArray())"
+              [disabled]="bulkProcessing()"
+              class="cursor-pointer rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+            >
+              Reject ({{ selectedCount() }})
+            </button>
+          }
+        </div>
+      </div>
+
+      <div class="flex flex-wrap gap-2">
+        @for (st of ['PENDING', 'APPROVED', 'REJECTED', 'all']; track st) {
+          <button
+            type="button"
+            (click)="mediaFilterStatus.set($any(st))"
+            class="cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium transition"
+            [class.bg-[#0f172a]]="mediaFilterStatus() === st"
+            [class.text-white]="mediaFilterStatus() === st"
+            [class.bg-[#f8fafc]]="mediaFilterStatus() !== st"
+            [class.text-[#64748b]]="mediaFilterStatus() !== st"
+          >
+            {{ st === 'all' ? 'All' : st }}
+          </button>
         }
-        <!-- Empty State -->
-        @if (getFilteredMediaFromUploader().length === 0) {
-          <div class="text-center py-12 rounded-lg bg-slate-800/20 border border-slate-700/50">
-            <p class="text-slate-400">No {{ mediaFilterStatus }} submissions from this uploader</p>
+      </div>
+
+      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        @for (media of filteredMediaFromUploader(); track media.mediaId) {
+          <div class="overflow-hidden rounded-2xl border border-[#e2e8f0] bg-white shadow-xs">
+            <div #approvalMediaWrap class="relative aspect-video cursor-pointer bg-[#f8fafc]" (click)="openPreview(media)">
+              @if (!isVideo(media.mimeType, media.fileName)) {
+                <img
+                  [src]="getMediaUrl(media.mediaId)"
+                  [alt]="media.fileName || 'Submitted media'"
+                  class="h-full w-full object-cover"
+                  (error)="onMediaLoadError(media.mediaId)"
+                />
+              } @else {
+                <video
+                  #hv="hoverVideo"
+                  appHoverVideo
+                  [hoverContainer]="approvalMediaWrap"
+                  [src]="getMediaUrl(media.mediaId) + '#t=0.1'"
+                  class="h-full w-full object-cover"
+                  muted
+                  playsinline
+                  preload="metadata"
+                ></video>
+              }
+
+              @if (media.status === 'PENDING') {
+                <label
+                  (click)="$event.stopPropagation()"
+                  class="absolute left-2.5 top-2.5 flex cursor-pointer items-center rounded-lg bg-white/95 p-1 shadow-xs"
+                >
+                  <input
+                    type="checkbox"
+                    [checked]="isSelected(media.mediaId)"
+                    (change)="toggleSelection(media.mediaId)"
+                    class="h-4 w-4 accent-[#0f172a]"
+                  />
+                </label>
+              }
+
+              <span class="absolute right-2.5 top-2.5 rounded-full bg-white/95 px-2.5 py-0.5 text-[11px] font-semibold text-[#0f172a] shadow-xs">
+                {{ media.status }}
+              </span>
+            </div>
+
+            <div class="space-y-3 p-4">
+              <div class="flex items-start justify-between gap-2">
+                <p class="truncate text-sm font-medium text-[#0f172a]">{{ media.fileName }}</p>
+                <span class="shrink-0 text-[11px] text-[#64748b]">{{ media.uploadedAt | date:'shortDate' }}</span>
+              </div>
+
+              @if (media.status === 'PENDING') {
+                <div class="flex gap-2">
+                  <button
+                    type="button"
+                    (click)="onApprove(media.mediaId)"
+                    [disabled]="processingId() === media.mediaId"
+                    class="flex-1 cursor-pointer rounded-xl bg-[#0f172a] py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    Approve
+                  </button>
+                  <button
+                    type="button"
+                    (click)="openRejectModal([media.mediaId])"
+                    [disabled]="processingId() === media.mediaId"
+                    class="flex-1 cursor-pointer rounded-xl border border-red-200 bg-white py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                  >
+                    Reject
+                  </button>
+                </div>
+              } @else if (media.reason) {
+                <p class="rounded-lg bg-red-50 px-2.5 py-1.5 text-xs text-red-700">{{ media.reason }}</p>
+              }
+
+              @if (isOwner()) {
+                <button
+                  type="button"
+                  (click)="promptDelete(media.mediaId)"
+                  [disabled]="processingId() === media.mediaId"
+                  class="w-full cursor-pointer rounded-xl border border-[#e2e8f0] bg-white py-1.5 text-xs font-medium text-[#64748b] hover:bg-[#f8fafc] hover:text-red-700"
+                >
+                  Delete Permanently
+                </button>
+              }
+            </div>
           </div>
         }
       </div>
-    }
+    </div>
+  }
+</div>
 
-    <!-- Preview Modal -->
-    @if (previewOpen) {
-      <app-media-preview-modal
-        [isOpen]="previewOpen"
-        [media]="previewMedia"
-        [fileUrlOverride]="previewFileUrl"
-        (closeModal)="closePreview()"
-      ></app-media-preview-modal>
-    }
+<!-- Optional Rejection Note Modal (only when rejecting) -->
+@if (rejectTargetIds(); as targets) {
+  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs" role="dialog" aria-modal="true">
+    <div class="w-full max-w-md rounded-2xl border border-[#e2e8f0] bg-white p-6 shadow-xl">
+      <h3 class="text-lg font-semibold text-[#0f172a]">
+        Reject {{ targets.length }} Media Item{{ targets.length === 1 ? '' : 's' }}
+      </h3>
+      <p class="mt-1 text-sm text-[#64748b]">Add an optional reason so the contributor knows why (you can leave this blank).</p>
+      <textarea
+        [ngModel]="rejectionReason()"
+        (ngModelChange)="rejectionReason.set($event)"
+        rows="3"
+        placeholder="Optional note (e.g., blurry or duplicate photo)"
+        class="mt-4 w-full resize-none rounded-xl border border-[#e2e8f0] bg-white p-3 text-sm text-[#0f172a] placeholder-[#94a3b8] outline-none focus:border-[#0f172a]"
+      ></textarea>
+      <div class="mt-4 flex justify-end gap-2">
+        <button
+          type="button"
+          (click)="rejectTargetIds.set(null)"
+          class="cursor-pointer rounded-xl border border-[#e2e8f0] bg-white px-4 py-2 text-sm font-medium text-[#334155] hover:bg-[#f8fafc]"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          (click)="confirmRejectModal()"
+          [disabled]="bulkProcessing()"
+          class="cursor-pointer rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+        >
+          {{ bulkProcessing() ? 'Rejecting...' : 'Confirm Reject' }}
+        </button>
+      </div>
+    </div>
   </div>
+}
+
+<app-media-preview-modal
+  [isOpen]="previewOpen()"
+  [media]="previewMedia()"
+  [fileUrlOverride]="previewFileUrl()"
+  [readOnly]="true"
+  (closeModal)="closePreview()"
+></app-media-preview-modal>
+
+<app-confirm-dialog
+  [open]="!!pendingDeleteId()"
+  title="Delete submission?"
+  message="This removes the uploaded file from this event."
+  confirmLabel="Delete"
+  [destructive]="true"
+  (confirmed)="confirmDelete()"
+  (cancelled)="pendingDeleteId.set(null)"
+></app-confirm-dialog>

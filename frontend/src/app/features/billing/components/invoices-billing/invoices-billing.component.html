@@ -79,9 +79,9 @@
             @for (inv of invoices(); track inv.id) {
               <tr class="hover:bg-zinc-50/50 transition">
                 <td class="py-3 px-3 font-bold text-zinc-900">{{ inv.invoiceId || inv.id }}</td>
-                <td class="py-3 px-3 text-zinc-600">{{ inv.billingPeriod?.startDate | date:'MMM d' }} – {{ inv.billingPeriod?.endDate | date:'MMM d, yyyy' }}</td>
-                <td class="py-3 px-3 text-zinc-700 font-medium">{{ inv.storageMetrics?.totalGBDays }} GB-days</td>
-                <td class="py-3 px-3 font-bold text-zinc-900">{{ formatCurrency(inv.charges?.totalAmount) }}</td>
+                <td class="py-3 px-3 text-zinc-600">{{ inv.billingPeriod.startDate | date:'MMM d' }} – {{ inv.billingPeriod.endDate | date:'MMM d, yyyy' }}</td>
+                <td class="py-3 px-3 text-zinc-700 font-medium">{{ inv.storageMetrics.totalGBDays }} GB-days</td>
+                <td class="py-3 px-3 font-bold text-zinc-900">{{ formatCurrency(inv.charges.totalAmount) }}</td>
                 <td class="py-3 px-3">
                   <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border"
                     [class.bg-amber-50]="inv.status === 'PENDING'"

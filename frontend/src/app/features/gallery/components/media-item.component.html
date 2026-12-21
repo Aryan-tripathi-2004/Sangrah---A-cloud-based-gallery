@@ -1,61 +1,102 @@
-<div
-  class="group relative break-inside-avoid bg-slate-800/50 border border-slate-700/30 rounded-lg overflow-hidden cursor-pointer transition-all hover:shadow-lg hover:bg-slate-800 hover:-translate-y-1 mb-4"
-  style="content-visibility: auto; contain-intrinsic-size: 200px 250px;"
-  >
-  <!-- Image Thumbnail -->
-  @if (isImage() && !hasError()) {
-    <img
-      [src]="fileUrl()"
-      [alt]="media.originalFileName"
-      loading="lazy"
-      decoding="async"
-      class="w-full h-auto cursor-pointer block"
-      (click)="onPreview()"
-      (load)="onImageLoad()"
-      (error)="onImageError()"
-      />
+<app-masonry-media-card
+  [src]="fileUrl()"
+  [alt]="media.originalFileName"
+  [isVideo]="isVideo()"
+  [fallbackLabel]="media.type"
+  [selected]="selected()"
+  [bordered]="trashed()"
+  (cardClick)="onCardClick()"
+  (mediaLoaded)="onImageLoad()"
+  (mediaError)="onImageError()">
+
+  <!-- Selection checkbox overlay (visible only when Select Multiple mode is active) -->
+  @if (selectable()) {
+    <button
+      cardTopLeft
+      type="button"
+      (click)="$event.stopPropagation(); selectionToggled.emit(media.id)"
+      [attr.aria-label]="selected() ? 'Deselect ' + media.originalFileName : 'Select ' + media.originalFileName"
+      [attr.aria-pressed]="selected()"
+      class="absolute top-3 left-3 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border shadow-xs transition"
+      [class.bg-slate-900]="selected()"
+      [class.border-slate-900]="selected()"
+      [class.text-white]="selected()"
+      [class.bg-white/95]="!selected()"
+      [class.border-slate-300]="!selected()">
+      @if (selected()) {
+        <span class="text-xs font-bold">✓</span>
+      }
+    </button>
   }
 
-  <!-- Video Thumbnail -->
-  @if (isVideo() && !hasError()) {
-    <div class="relative w-full aspect-video bg-black/80 overflow-hidden flex items-center justify-center cursor-pointer" (click)="onPreview()">
-      <video
-        [src]="fileUrl() + '#t=0.1'"
-        preload="metadata"
-        muted
-        playsinline
-        class="w-full h-full object-cover"
-        (loadeddata)="onImageLoad()"
-        (loadedmetadata)="onImageLoad()"
-        (error)="onImageError()"
-      ></video>
-      <span class="absolute top-2 left-2 text-[10px] font-bold text-white bg-black/70 backdrop-blur-xs px-2 py-0.5 rounded shadow-xs pointer-events-none z-10">
-        ▶ Video
-      </span>
+  <!-- Top-right quick actions: Download, Delete, Favorite on hover -->
+  @if (!trashed() && !selectable()) {
+    <div cardTopRight class="absolute top-3 right-3 z-10 flex items-center gap-1.5">
+      <button
+        type="button"
+        (click)="onDownload($event)"
+        title="Download"
+        [attr.aria-label]="'Download ' + media.originalFileName"
+        class="pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-slate-200/80 bg-white/95 text-slate-700 shadow-xs transition hover:bg-white hover:text-slate-900">
+        <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+        </svg>
+      </button>
+
+      <button
+        type="button"
+        (click)="$event.stopPropagation(); delete.emit(media.id)"
+        title="Move to Trash"
+        [attr.aria-label]="'Delete ' + media.originalFileName"
+        class="pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-red-200/80 bg-white/95 text-red-600 shadow-xs transition hover:bg-red-50">
+        <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" />
+        </svg>
+      </button>
+
+      <button
+        type="button"
+        (click)="$event.stopPropagation(); toggleFavorite.emit(media)"
+        [attr.aria-label]="media.isFavorite ? 'Unfavorite' : 'Favorite'"
+        [attr.aria-pressed]="!!media.isFavorite"
+        [class]="media.isFavorite
+          ? 'opacity-100 pointer-events-auto text-red-500 bg-white border-red-200/80'
+          : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 text-slate-600 hover:text-red-500 bg-white/95 border-slate-200/80'"
+        class="h-8 w-8 rounded-full border flex items-center justify-center shadow-xs transition cursor-pointer">
+        <svg
+          class="h-4 w-4 transition-transform duration-150"
+          [class.scale-110]="media.isFavorite"
+          viewBox="0 0 24 24"
+          [attr.fill]="media.isFavorite ? 'currentColor' : 'none'"
+          stroke="currentColor"
+          stroke-width="2"
+          aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12z" />
+        </svg>
+      </button>
     </div>
   }
 
-  <!-- Fallback Emoji if media fails to load -->
-  @if (hasError()) {
-    <div class="w-full py-24 flex items-center justify-center bg-gradient-to-br from-slate-700 to-slate-800">
-      <span class="text-5xl">
-        @if (isImage()) {
-          <span>🖼️</span>
-        }
-        @if (isVideo()) {
-          <span>🎬</span>
-        }
-      </span>
+  @if (trashed()) {
+    <div cardFooter class="p-2.5 border-t border-slate-100 bg-white flex items-center justify-between gap-2 relative z-10" (click)="$event.stopPropagation()">
+      @if (canModifyTrashed()) {
+        <button
+          type="button"
+          (click)="restore.emit(media.id)"
+          class="flex-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-800 hover:bg-slate-50 cursor-pointer">
+          Restore
+        </button>
+        <button
+          type="button"
+          (click)="permanentDelete.emit(media.id)"
+          class="flex-1 rounded-md bg-red-50 border border-red-200 px-2 py-1 text-[11px] font-medium text-red-700 hover:bg-red-100 cursor-pointer">
+          Delete Forever
+        </button>
+      } @else {
+        <span class="w-full whitespace-nowrap text-center rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] font-medium leading-none text-slate-500">
+          Permanently Deleted
+        </span>
+      }
     </div>
   }
-
-  <!-- Size Badge -->
-  <div class="absolute top-2 right-2 bg-black/60 px-2 py-1 rounded text-xs font-medium text-slate-300 pointer-events-none z-10">
-    {{ formatSize(media.sizeBytes) }}
-  </div>
-
-  <!-- Date Badge -->
-  <div class="absolute bottom-2 left-2 text-xs text-slate-300 bg-black/60 px-2 py-1 rounded pointer-events-none z-10">
-    {{ media.uploadedAt | date: 'MMM d' }}
-  </div>
-</div>
+</app-masonry-media-card>

@@ -15,6 +15,7 @@ public record EventMediaItemResponse(
         String fileName,
         String mimeType,
         String mediaType,
+        Long sizeBytes,
         String reason
 ) {
     public EventMediaItemResponse(
@@ -29,6 +30,6 @@ public record EventMediaItemResponse(
             String reason
     ) {
         this(id, mediaId, status, uploaderId, uploaderName, null, uploadedAt, fileName, mimeType,
-                (mimeType != null && mimeType.startsWith("video/")) ? "VIDEO" : "IMAGE", reason);
+                (mimeType != null && mimeType.startsWith("video/")) ? "VIDEO" : "IMAGE", null, reason);
     }
 }

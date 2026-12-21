@@ -30,6 +30,9 @@ public interface EventMapper {
     @Mapping(target = "id", source = "document.id")
     @Mapping(target = "eventDate", source = "document.eventDate")
     @Mapping(target = "createdAt", source = "document.createdAt")
+    @Mapping(target = "deletedAt", source = "document.deletedAt")
+    @Mapping(target = "scheduledPurgeAt", source = "document.scheduledPurgeAt")
+    @Mapping(target = "activityVisibility", expression = "java(document != null ? document.resolvedActivityVisibility() : null)")
     @Mapping(target = "status", source = "document.status")
     @Mapping(target = "accessStatus", source = "accessStatus")
     @Mapping(target = "requiresApproval", source = "requiresApproval")
@@ -54,30 +57,56 @@ public interface EventMapper {
     @Mapping(target = "id", source = "document.id")
     @Mapping(target = "eventDate", source = "document.eventDate")
     @Mapping(target = "createdAt", source = "document.createdAt")
+    @Mapping(target = "deletedAt", source = "document.deletedAt")
+    @Mapping(target = "scheduledPurgeAt", source = "document.scheduledPurgeAt")
+    @Mapping(target = "status", source = "document.status")
     @Mapping(target = "moderationEnabled", expression = "java(document != null && isOwner ? document.isModerationEnabled() : null)")
     @Mapping(target = "collaborators", expression = "java(document != null && isOwner ? toCollaboratorResponses(document.getCollaborators()) : null)")
     @Mapping(target = "accessStatus", source = "accessStatus")
     @Mapping(target = "pendingRequestsCount", source = "pendingRequestsCount")
+    @Mapping(target = "mediaCount", source = "mediaCount")
+    @Mapping(target = "photoCount", source = "photoCount")
+    @Mapping(target = "videoCount", source = "videoCount")
     EventSummaryResponse toSummaryWithAccess(
             EventDocument document,
             String accessStatus,
             boolean isOwner,
-            Integer pendingRequestsCount);
+            Integer pendingRequestsCount,
+            Long mediaCount,
+            Long photoCount,
+            Long videoCount);
+
+    default EventSummaryResponse toSummaryWithAccess(
+            EventDocument document,
+            String accessStatus,
+            boolean isOwner,
+            Integer pendingRequestsCount,
+            Long mediaCount) {
+        return toSummaryWithAccess(document, accessStatus, isOwner, pendingRequestsCount, mediaCount, null, null);
+    }
+
+    default EventSummaryResponse toSummaryWithAccess(
+            EventDocument document,
+            String accessStatus,
+            boolean isOwner,
+            Integer pendingRequestsCount) {
+        return toSummaryWithAccess(document, accessStatus, isOwner, pendingRequestsCount, null, null, null);
+    }
 
     default EventSummaryResponse toPublicSummary(EventDocument document) {
-        return toSummaryWithAccess(document, null, false, null);
+        return toSummaryWithAccess(document, null, false, null, null);
     }
 
     default EventSummaryResponse toOwnerSummary(EventDocument document) {
-        return toSummaryWithAccess(document, "OWNER", true, null);
+        return toSummaryWithAccess(document, "OWNER", true, null, null);
     }
 
     default EventSummaryResponse toOwnerSummaryWithPendingCount(EventDocument document, Integer pendingRequestsCount) {
-        return toSummaryWithAccess(document, "OWNER", true, pendingRequestsCount);
+        return toSummaryWithAccess(document, "OWNER", true, pendingRequestsCount, null);
     }
 
     default EventSummaryResponse toSummaryWithAccess(EventDocument document, String accessStatus, boolean isOwner) {
-        return toSummaryWithAccess(document, accessStatus, isOwner, null);
+        return toSummaryWithAccess(document, accessStatus, isOwner, null, null);
     }
 
     @Mapping(target = "eventId", source = "document.id")
@@ -88,13 +117,15 @@ public interface EventMapper {
 
     EventDeleteResponse toDeleteResponse(String eventId, String message);
 
+    @Mapping(target = "activityVisibility", expression = "java(document != null ? document.resolvedActivityVisibility() : null)")
     EventSettingsResponse toSettingsResponse(EventDocument document);
 
     @Mapping(target = "eventDate", ignore = true)
     @Mapping(target = "title", expression = "java(request.title() != null ? request.title().trim() : null)")
-    @Mapping(target = "description", expression = "java(request.description() != null ? request.description().trim() : null)")
+    @Mapping(target = "description", expression = "java(request.description() != null && !request.description().isBlank() ? request.description().trim() : null)")
     @Mapping(target = "visibility", expression = "java(request.resolvedVisibility())")
     @Mapping(target = "moderationEnabled", expression = "java(request.moderationEnabledOrDefault())")
+    @Mapping(target = "activityVisibility", expression = "java(request.resolvedActivityVisibility())")
     EventDocument toDocument(EventRequest request);
 
     CollaboratorResponse toCollaboratorResponse(EventDocument.EventCollaborator collaborator);

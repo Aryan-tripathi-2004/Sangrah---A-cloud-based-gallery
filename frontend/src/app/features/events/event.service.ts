@@ -2,13 +2,19 @@ import { Injectable, inject, signal, computed } from '@angular/core';
 import { Observable, throwError, of } from 'rxjs';
 import { map, tap, catchError, switchMap } from 'rxjs/operators';
 import { EventApiService } from '../../core/api/services/event-api.service';
-import { Event, EventMediaUploadResponse } from '../../core/api/models/api.models';
+import {
+  Event,
+  EventMediaListResponse,
+  EventMediaPayloadItem,
+  EventMediaUploadResponse,
+} from '../../core/api/models/api.models';
 
 export interface EventMediaStatus {
   mediaId: string;
   fileName: string;
   mimeType?: string;
   mediaType?: 'IMAGE' | 'VIDEO';
+  sizeBytes?: number;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   uploadedAt: string;
   reason?: string;
@@ -29,20 +35,10 @@ export interface EventMediaApprovalResponse {
   reason?: string;
 }
 
-interface EventMediaPayloadItem {
-  id?: string;
-  mediaId?: string;
-  originalFileName?: string;
-  fileName?: string;
-  mimeType?: string;
-  mime_type?: string;
-  mediaType?: string;
-  status?: 'PENDING' | 'APPROVED' | 'REJECTED';
-  uploadedAt: string;
-  uploaderUserId?: string;
-  uploaderId?: string;
-  uploaderName?: string;
-  uploaderAvatarUrl?: string;
+type EventMediaApiResponse = EventMediaListResponse | EventMediaPayloadItem[];
+
+function isEventMediaListResponse(res: EventMediaApiResponse): res is EventMediaListResponse {
+  return !Array.isArray(res) && typeof res === 'object' && res !== null;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -83,20 +79,20 @@ export class EventService {
     this.loading.set(true);
     this.currentMediaView.set(view);
     return this.api.getEventMedia(eventId, page, size, view).pipe(
-      tap((rawRes: any) => {
-        if (rawRes && rawRes.pendingCount !== undefined) {
+      tap((rawRes: EventMediaApiResponse) => {
+        if (isEventMediaListResponse(rawRes) && rawRes.pendingCount !== undefined) {
           this.serverPendingCount.set(rawRes.pendingCount);
-          this.serverApprovedCount.set(rawRes.approvedCount);
-          this.serverRejectedCount.set(rawRes.rejectedCount);
-          this.totalEventMediaCount.set(rawRes.totalElements || 0);
+          this.serverApprovedCount.set(rawRes.approvedCount ?? null);
+          this.serverRejectedCount.set(rawRes.rejectedCount ?? null);
+          this.totalEventMediaCount.set(rawRes.totalElements ?? 0);
           this.hasMoreEventMedia.set(rawRes.hasMore ?? false);
           this.currentEventMediaPage.set(page);
         }
       }),
-      map((response: unknown): EventMediaStatus[] => {
+      map((response: EventMediaApiResponse): EventMediaStatus[] => {
         const mediaList: EventMediaPayloadItem[] = Array.isArray(response)
-          ? (response as EventMediaPayloadItem[])
-          : ((response as { media?: EventMediaPayloadItem[] })?.media || []);
+          ? response
+          : (response.media ?? []);
 
         return mediaList.map((m: EventMediaPayloadItem): EventMediaStatus => {
           const uploaderId = m.uploaderUserId || m.uploaderId;
@@ -116,6 +112,7 @@ export class EventService {
             fileName: name,
             mimeType: mime,
             mediaType: mediaType as 'IMAGE' | 'VIDEO',
+            sizeBytes: typeof m.sizeBytes === 'number' && m.sizeBytes >= 0 ? m.sizeBytes : 0,
             status: m.status || 'PENDING',
             uploadedAt: m.uploadedAt || new Date().toISOString(),
             uploaderId: uploaderId,

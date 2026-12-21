@@ -1,0 +1,23 @@
+<app-layout>
+  <section class="mx-auto max-w-lg py-16 text-center">
+    <div class="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xs">
+      <span class="text-xl font-bold">404</span>
+    </div>
+    <h1 class="text-3xl font-bold tracking-tight text-slate-900">Page not found</h1>
+    <p class="mt-2 text-sm text-slate-600">
+      The page you are looking for does not exist or has been moved.
+    </p>
+    <div class="mt-7 flex items-center justify-center gap-3">
+      <a
+        [routerLink]="isAuthenticated() ? '/events' : '/'"
+        class="inline-flex items-center rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-slate-800 transition">
+        {{ isAuthenticated() ? 'Go to Events' : 'Back to Home' }}
+      </a>
+      <a
+        routerLink="/gallery"
+        class="inline-flex items-center rounded-lg border border-slate-200 bg-white px-5 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition">
+        Open Gallery
+      </a>
+    </div>
+  </section>
+</app-layout>

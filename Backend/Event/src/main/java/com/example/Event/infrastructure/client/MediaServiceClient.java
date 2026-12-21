@@ -1,5 +1,8 @@
 package com.example.Event.infrastructure.client;
 
+import com.example.Event.api.dto.response.EventChunkUploadSessionResponse;
+import com.example.Event.infrastructure.client.dto.BulkPermanentDeleteResponse;
+import com.example.Event.infrastructure.client.dto.InternalChunkUploadInitRequest;
 import com.example.Event.infrastructure.client.dto.MediaDeleteResponse;
 import com.example.Event.infrastructure.client.dto.MediaServiceResponse;
 import com.example.Event.shared.enums.MediaDomain;
@@ -61,6 +64,42 @@ public interface MediaServiceClient {
     @DeleteMapping("/internal/api/v1/media/bulk")
     MediaDeleteResponse deleteMediaBulk(
             @RequestBody List<String> mediaIds,
+            @RequestParam("userId") String userId
+    );
+
+    @DeleteMapping("/internal/api/v1/media/{mediaId}/permanent")
+    MediaDeleteResponse permanentlyDeleteMedia(
+            @PathVariable("mediaId") String mediaId,
+            @RequestParam("userId") String userId
+    );
+
+    @PostMapping("/internal/api/v1/media/bulk/permanent-delete")
+    BulkPermanentDeleteResponse permanentlyDeleteMediaBulk(
+            @RequestBody List<String> mediaIds,
+            @RequestParam("userId") String userId
+    );
+
+    @PostMapping("/internal/api/v1/media/{mediaId}/clone")
+    MediaServiceResponse cloneMedia(
+            @PathVariable("mediaId") String mediaId,
+            @RequestParam("targetUserId") String targetUserId,
+            @RequestParam("targetDomain") MediaDomain targetDomain,
+            @RequestParam(value = "targetEntityRefId", required = false) String targetEntityRefId,
+            @RequestParam(value = "targetEntityName", required = false) String targetEntityName,
+            @RequestParam(value = "classificationTag", required = false) String classificationTag,
+            @RequestParam(value = "uploaderUserId", required = false) String uploaderUserId,
+            @RequestParam(value = "uploaderName", required = false) String uploaderName,
+            @RequestParam(value = "uploaderRole", required = false) String uploaderRole
+    );
+
+    @PostMapping("/internal/api/v1/media/uploads/init")
+    EventChunkUploadSessionResponse initChunkUpload(
+            @RequestBody InternalChunkUploadInitRequest request
+    );
+
+    @PostMapping("/internal/api/v1/media/uploads/{sessionId}/complete")
+    MediaServiceResponse completeChunkUpload(
+            @PathVariable("sessionId") String sessionId,
             @RequestParam("userId") String userId
     );
 

@@ -1,5 +1,6 @@
 package com.example.Event.infrastructure.persistence.document;
 
+import com.example.Event.shared.enums.ActivityVisibility;
 import com.example.Event.shared.enums.EventStatus;
 import com.example.Event.shared.enums.EventVisibility;
 import lombok.*;
@@ -27,15 +28,21 @@ public class EventDocument {
     private Instant eventDate;
     private EventVisibility visibility;
     private boolean moderationEnabled;
+    @Builder.Default
+    private ActivityVisibility activityVisibility = ActivityVisibility.OWNER_AND_COLLABORATORS;
     private EventStatus status;
-    private String coverImageId; //sparsh - new field for cover image reference
+    private String coverImageId;
     private Instant createdAt;
     private Instant updatedAt;
+    private Instant deletedAt;
+    private Instant scheduledPurgeAt;
+    private String deletedByUserId;
 
-    // NEW: Collaborator management
     private List<EventCollaborator> collaborators;
 
-    // NEW: Upload & moderation policies
+    public ActivityVisibility resolvedActivityVisibility() {
+        return activityVisibility != null ? activityVisibility : ActivityVisibility.OWNER_AND_COLLABORATORS;
+    }
 
 
 

@@ -18,13 +18,20 @@
           </form>
         </div>
 
-        <div class="aspect-video w-full bg-zinc-900 rounded-xl overflow-hidden relative border border-zinc-200 shadow-2xs flex items-center justify-center">
-          @if (m.mediaType === 'VIDEO') {
-            <video [src]="getMediaUrl(m.id)" controls playsinline preload="metadata" class="w-full h-full object-contain bg-black"></video>
-          } @else {
-            <img [src]="getMediaUrl(m.id)" class="w-full h-full object-contain" [alt]="m.fileName" />
-          }
-        </div>
+        @if (m.permanentlyDeleted || (m.deletedAt && !m.canRestore)) {
+          <div class="aspect-video w-full bg-zinc-100 rounded-xl border border-zinc-200 flex flex-col items-center justify-center p-4 text-center">
+            <p class="text-xs font-semibold text-zinc-700">Preview Unavailable</p>
+            <p class="text-[11px] text-zinc-500 mt-1">This file has been permanently deleted from storage.</p>
+          </div>
+        } @else {
+          <div class="aspect-video w-full bg-zinc-900 rounded-xl overflow-hidden relative border border-zinc-200 shadow-2xs flex items-center justify-center">
+            @if (m.mediaType === 'VIDEO') {
+              <video [src]="getMediaUrl(m.id)" controls playsinline preload="metadata" class="w-full h-full object-contain bg-black"></video>
+            } @else {
+              <img [src]="getMediaUrl(m.id)" class="w-full h-full object-contain" [alt]="m.fileName" />
+            }
+          </div>
+        }
 
         <div>
           <h2 class="text-base font-bold text-zinc-900 break-all">{{ m.fileName }}</h2>
@@ -48,6 +55,18 @@
               <span class="text-zinc-500">Deleted At</span>
               <span class="font-medium text-zinc-900">{{ m.deletedAt | date:'medium' }}</span>
             </div>
+          }
+          @if (m.permanentlyDeleted || (m.deletedAt && !m.canRestore)) {
+            <div class="flex justify-between py-1 border-b border-zinc-50">
+              <span class="text-zinc-500">Recovery Status</span>
+              <span class="font-semibold text-zinc-700">Permanently Deleted</span>
+            </div>
+            @if (m.permanentlyDeletedAt) {
+              <div class="flex justify-between py-1 border-b border-zinc-50">
+                <span class="text-zinc-500">Purged At</span>
+                <span class="font-medium text-zinc-900">{{ m.permanentlyDeletedAt | date:'medium' }}</span>
+              </div>
+            }
           }
           @if (m.uploaderName) {
             <div class="flex justify-between items-center py-1 border-b border-zinc-50">
@@ -77,6 +96,10 @@
             class="w-full"
             [mediaId]="m.id"
             [compact]="false"
+            [canRestore]="m.canRestore"
+            [canPermanentlyDelete]="m.canPermanentlyDelete ?? m.canRestore"
+            [permanentlyDeleted]="m.permanentlyDeleted ?? !m.canRestore"
+            [permanentlyDeletedAt]="m.permanentlyDeletedAt"
             (restoreRequested)="restoreRequested.emit($event)"
             (permanentDeleteRequested)="permanentDeleteRequested.emit($event)" />
         }

@@ -1,5 +1,6 @@
 package com.example.Media.application.service.interfaces;
 
+import com.example.Media.api.dto.response.BulkPermanentDeleteResponse;
 import com.example.Media.api.dto.response.HealthResponse;
 import com.example.Media.api.dto.response.MediaDeleteResponse;
 import com.example.Media.api.dto.response.MediaResponse;
@@ -56,9 +57,24 @@ public interface IMediaService {
 
     MediaDeleteResponse permanentlyDeleteMedia(String mediaId, String userId, String role);
 
+    BulkPermanentDeleteResponse permanentlyDeleteMediaBulk(List<String> mediaIds, String userId, String role);
+
     List<MediaResponse> listAuthorizedMedia(String userId, String callerUserId, String role, MediaDomain domain);
 
     Page<MediaResponse> listAuthorizedMedia(String userId, String callerUserId, String role, MediaDomain domain, Pageable pageable);
+
+    MediaResponse cloneMediaInternal(
+            String sourceMediaId,
+            String targetUserId,
+            MediaDomain targetDomain,
+            String targetEntityRefId,
+            String targetEntityName,
+            ClassificationTag requestedTag,
+            String uploaderUserId,
+            String uploaderName,
+            UploaderRole uploaderRole);
+
+    long purgeAllUserMediaInternal(String userId);
 
     HealthResponse getHealth();
 }

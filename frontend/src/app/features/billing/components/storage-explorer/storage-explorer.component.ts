@@ -164,13 +164,37 @@ export class StorageExplorerComponent implements OnInit {
     this.searchInput$.next(value.trim());
   }
 
+  private isActionAllowed(mediaId: string, kind: 'restore' | 'permanent_delete'): boolean {
+    const target = this.items().find((item) => item.id === mediaId) ?? this.selectedMediaDetail();
+    if (!target || target.permanentlyDeleted) {
+      return false;
+    }
+    return kind === 'restore'
+      ? target.canRestore
+      : (target.canPermanentlyDelete ?? target.canRestore);
+  }
+
   restoreItem(payload: { mediaId: string; event: Event }): void {
     payload.event.stopPropagation();
+    if (!this.isActionAllowed(payload.mediaId, 'restore')) {
+      this.actionFeedback.set({
+        type: 'error',
+        message: 'Restore unavailable: deleted media can only be restored before 11:55 PM IST on the day of deletion.',
+      });
+      return;
+    }
     this.pendingConfirmAction.set({ kind: 'restore', mediaId: payload.mediaId });
   }
 
   permanentDeleteItem(payload: { mediaId: string; event: Event }): void {
     payload.event.stopPropagation();
+    if (!this.isActionAllowed(payload.mediaId, 'permanent_delete')) {
+      this.actionFeedback.set({
+        type: 'error',
+        message: 'Permanent delete unavailable: deleted media can only be permanently deleted before 11:55 PM IST on the day of deletion.',
+      });
+      return;
+    }
     this.pendingConfirmAction.set({ kind: 'permanent_delete', mediaId: payload.mediaId });
   }
 
@@ -195,6 +219,7 @@ export class StorageExplorerComponent implements OnInit {
           error: (err) => {
             const msg = err?.error?.detail || err?.error?.message || 'Failed to restore media item.';
             this.actionFeedback.set({ type: 'error', message: msg });
+            this.loadFolderItems(0, false);
           }
         });
       return;
@@ -214,6 +239,7 @@ export class StorageExplorerComponent implements OnInit {
         error: (err) => {
           const msg = err?.error?.detail || err?.error?.message || 'Failed to permanently delete media item.';
           this.actionFeedback.set({ type: 'error', message: msg });
+          this.loadFolderItems(0, false);
         }
       });
   }

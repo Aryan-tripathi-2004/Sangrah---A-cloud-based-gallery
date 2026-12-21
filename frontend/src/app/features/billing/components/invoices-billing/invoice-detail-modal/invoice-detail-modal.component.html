@@ -48,7 +48,7 @@
           <div>
             <span class="text-zinc-500 block mb-0.5">Billing Period</span>
             <span class="font-semibold text-zinc-900">
-              {{ inv.billingPeriod?.startDate | date:'MMM d, yyyy' }} – {{ inv.billingPeriod?.endDate | date:'MMM d, yyyy' }}
+              {{ inv.billingPeriod.startDate | date:'MMM d, yyyy' }} – {{ inv.billingPeriod.endDate | date:'MMM d, yyyy' }}
             </span>
           </div>
           <span
@@ -70,16 +70,16 @@
         <div class="rounded-xl border border-zinc-200/80 p-4 space-y-2.5">
           <h2 class="text-xs font-bold text-zinc-900">Storage Breakdown</h2>
           <div class="flex justify-between text-zinc-600">
-            <span>Images ({{ (inv.storageMetrics?.imageGBDays ?? 0) | number:'1.2-2' }} GB-days)</span>
-            <span class="font-semibold text-zinc-900">{{ formatAmount(inv.storageMetrics?.imageCost) }}</span>
+            <span>Images ({{ inv.storageMetrics.imageGBDays | number:'1.2-2' }} GB-days)</span>
+            <span class="font-semibold text-zinc-900">{{ formatAmount(inv.storageMetrics.imageCost) }}</span>
           </div>
           <div class="flex justify-between text-zinc-600">
-            <span>Videos ({{ (inv.storageMetrics?.videoGBDays ?? 0) | number:'1.2-2' }} GB-days)</span>
-            <span class="font-semibold text-zinc-900">{{ formatAmount(inv.storageMetrics?.videoCost) }}</span>
+            <span>Videos ({{ inv.storageMetrics.videoGBDays | number:'1.2-2' }} GB-days)</span>
+            <span class="font-semibold text-zinc-900">{{ formatAmount(inv.storageMetrics.videoCost) }}</span>
           </div>
           <div class="border-t border-zinc-100 pt-2.5 flex justify-between font-semibold text-zinc-900">
-            <span>Total Usage ({{ (inv.storageMetrics?.totalGBDays ?? 0) | number:'1.2-2' }} GB-days)</span>
-            <span>{{ formatAmount(inv.charges?.subtotal) }}</span>
+            <span>Total Usage ({{ inv.storageMetrics.totalGBDays | number:'1.2-2' }} GB-days)</span>
+            <span>{{ formatAmount(inv.charges.subtotal) }}</span>
           </div>
         </div>
 
@@ -87,18 +87,18 @@
         <div class="rounded-xl border border-zinc-200/80 p-4 space-y-2.5">
           <h2 class="text-xs font-bold text-zinc-900">Charges Summary</h2>
           <div class="flex justify-between text-zinc-600">
-            <span>Storage Rate ({{ formatRate(inv.charges?.storageRate) }})</span>
-            <span class="font-medium text-zinc-900">{{ formatAmount(inv.charges?.subtotal) }}</span>
+            <span>Storage Rate ({{ formatRate(inv.charges.storageRate) }})</span>
+            <span class="font-medium text-zinc-900">{{ formatAmount(inv.charges.subtotal) }}</span>
           </div>
-          @if ((inv.charges?.tax ?? 0) > 0) {
+          @if (inv.charges.tax > 0) {
             <div class="flex justify-between text-zinc-600">
-              <span>Tax ({{ ((inv.charges?.taxRate ?? 0) * 100) | number:'1.0-0' }}%)</span>
-              <span class="font-medium text-zinc-900">{{ formatAmount(inv.charges?.tax) }}</span>
+              <span>Tax ({{ (inv.charges.taxRate * 100) | number:'1.0-0' }}%)</span>
+              <span class="font-medium text-zinc-900">{{ formatAmount(inv.charges.tax) }}</span>
             </div>
           }
           <div class="border-t border-zinc-100 pt-2.5 flex justify-between items-baseline">
             <span class="font-bold text-zinc-900 text-sm">Total {{ inv.status === 'PAID' ? 'Paid' : 'Due' }}</span>
-            <span class="text-xl font-extrabold text-zinc-900">{{ formatAmount(inv.charges?.totalAmount) }}</span>
+            <span class="text-xl font-extrabold text-zinc-900">{{ formatAmount(inv.charges.totalAmount) }}</span>
           </div>
         </div>
 

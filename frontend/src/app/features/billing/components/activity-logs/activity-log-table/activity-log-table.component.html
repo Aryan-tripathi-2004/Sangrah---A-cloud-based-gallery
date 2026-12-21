@@ -1,116 +1,158 @@
-<div class="bg-white p-6 rounded-2xl border border-zinc-200 shadow-2xs space-y-4">
-  <!-- Search Header -->
-  <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-100">
-    <div class="relative w-64">
-      <input
-        type="text"
-        [ngModel]="searchQuery()"
-        (ngModelChange)="searchChange.emit($event)"
-        (keyup.enter)="searchSubmit.emit()"
-        aria-label="Search activity by file or event"
-        placeholder="Search activity by file or event..."
-        class="w-full text-xs pl-8 pr-3 py-1.5 border border-zinc-200 rounded-lg bg-zinc-50/50 focus:outline-hidden focus:ring-1 focus:ring-zinc-900 focus:bg-white" />
-      <svg class="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-      </svg>
-    </div>
-    <span class="text-xs text-zinc-400 font-medium">Showing {{ logs().length }} of {{ totalElements() }} activities</span>
-  </div>
+<div class="flex flex-col gap-6">
+  <!-- Unboxed Filter Toolbar (7E) -->
+  <search class="flex flex-wrap items-center justify-between gap-3">
+    <div class="flex flex-1 flex-wrap items-center gap-2.5">
+      <div class="relative w-full sm:w-72">
+        <svg aria-hidden="true" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748b]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+        </svg>
+        <input
+          type="search"
+          [ngModel]="searchQuery()"
+          (ngModelChange)="searchChange.emit($event)"
+          (keyup.enter)="searchSubmit.emit()"
+          aria-label="Search activity by user, event, or action"
+          placeholder="Search by user, event, or action..."
+          class="w-full rounded-xl border border-[#e2e8f0] bg-white py-2 pl-9 pr-3 text-xs text-[#0f172a] placeholder-[#94a3b8] shadow-2xs outline-none transition focus:border-[#0f172a]"
+        />
+      </div>
 
-  <!-- Activity Logs Table -->
+      <select
+        aria-label="Filter by action"
+        [ngModel]="selectedAction()"
+        (ngModelChange)="actionChange.emit($event)"
+        class="cursor-pointer rounded-xl border border-[#e2e8f0] bg-white px-3 py-2 text-xs font-medium text-[#334155] shadow-2xs outline-none transition focus:border-[#0f172a]"
+      >
+        @for (opt of actionOptions; track opt.value) {
+          <option [value]="opt.value">{{ opt.label }}</option>
+        }
+      </select>
+
+      <select
+        aria-label="Filter by user"
+        [ngModel]="selectedActorUserId()"
+        (ngModelChange)="actorChange.emit($event)"
+        class="cursor-pointer rounded-xl border border-[#e2e8f0] bg-white px-3 py-2 text-xs font-medium text-[#334155] shadow-2xs outline-none transition focus:border-[#0f172a]"
+      >
+        <option value="">All Users</option>
+        @for (actor of actors(); track actor.userId) {
+          <option [value]="actor.userId">{{ actor.displayName }}</option>
+        }
+      </select>
+    </div>
+
+    <div class="flex items-center gap-3">
+      <span class="text-xs font-medium text-[#64748b] tabular-nums">
+        Showing {{ logs().length }} of {{ totalElements() }}
+      </span>
+      <button
+        type="button"
+        (click)="exportRequested.emit()"
+        [disabled]="isExporting()"
+        class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2 text-xs font-semibold text-[#0f172a] shadow-2xs transition hover:bg-slate-100 disabled:opacity-50"
+      >
+        <svg aria-hidden="true" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+        </svg>
+        {{ isExporting() ? 'Exporting...' : 'Export CSV' }}
+      </button>
+    </div>
+  </search>
+
+  <!-- Chronological Dot-and-Line Timeline (No rectangular container box) -->
   @if (errorMessage(); as errMsg) {
-    <div role="alert" class="p-4 rounded-xl border border-rose-200 bg-rose-50 text-xs text-rose-800 flex items-center justify-between gap-3">
+    <div role="alert" class="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-700">
       <span>{{ errMsg }}</span>
       <button
         type="button"
         (click)="retryRequested.emit()"
-        class="px-3 py-1 rounded-lg bg-white border border-rose-200 text-rose-700 hover:bg-rose-100 font-semibold transition cursor-pointer">
+        class="cursor-pointer rounded-lg border border-red-200 bg-white px-3 py-1 font-semibold text-red-700 hover:bg-red-100"
+      >
         Retry
       </button>
     </div>
   } @else if (isLoading() && logs().length === 0) {
-    <div class="space-y-2 py-6 animate-pulse">
-      <div class="h-10 bg-zinc-100 rounded-lg"></div>
-      <div class="h-10 bg-zinc-100 rounded-lg"></div>
-      <div class="h-10 bg-zinc-100 rounded-lg"></div>
+    <div class="space-y-4 py-2">
+      @for (s of [1, 2, 3, 4]; track s) {
+        <div class="flex items-center gap-4">
+          <span class="h-2.5 w-2.5 rounded-full bg-slate-300"></span>
+          <div class="h-12 flex-1 animate-pulse rounded-xl bg-slate-200/70"></div>
+        </div>
+      }
     </div>
   } @else if (logs().length === 0) {
-    <div class="py-12 text-center text-zinc-400">
-      <p class="text-sm font-semibold">No activity logs recorded for this selection.</p>
+    <div class="py-14 text-center">
+      <p class="text-sm font-semibold text-[#0f172a]">No activity logs recorded yet</p>
+      <p class="mt-1 text-xs text-[#64748b]">Uploads, deletions, event cover changes, and permission updates appear here chronologically.</p>
     </div>
   } @else {
-    <div #activityScrollRoot tabindex="0" role="region" aria-labelledby="activity-logs-caption" class="max-h-[60vh] overflow-y-auto overflow-x-auto border border-zinc-100 rounded-xl">
-      <table class="w-full text-left text-xs">
-        <caption id="activity-logs-caption" class="sr-only">Billing storage and media activity logs</caption>
-        <thead class="sticky top-0 z-10 bg-zinc-50 border-b border-zinc-200 text-zinc-500">
-          <tr>
-            <th scope="col" class="py-2.5 px-3 font-medium">Activity</th>
-            <th scope="col" class="py-2.5 px-3 font-medium">File / Details</th>
-            <th scope="col" class="py-2.5 px-3 font-medium">Event / Album</th>
-            <th scope="col" class="py-2.5 px-3 font-medium">Actor &amp; Role</th>
-            <th scope="col" class="py-2.5 px-3 font-medium">Size Change</th>
-            <th scope="col" class="py-2.5 px-3 font-medium">Time</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-zinc-100">
-          @for (log of logs(); track log.id) {
-            <tr class="hover:bg-zinc-50/50 transition">
-              <td class="py-2.5 px-3">
-                @let actionLabel = log.action || 'ACTIVITY';
-                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border"
-                  [class.bg-emerald-50]="actionLabel.includes('UPLOAD')"
-                  [class.text-emerald-700]="actionLabel.includes('UPLOAD')"
-                  [class.border-emerald-200]="actionLabel.includes('UPLOAD')"
-                  [class.bg-rose-50]="actionLabel.includes('DELETE')"
-                  [class.text-rose-700]="actionLabel.includes('DELETE')"
-                  [class.border-rose-200]="actionLabel.includes('DELETE')"
-                  [class.bg-purple-50]="actionLabel.includes('COVER')"
-                  [class.text-purple-700]="actionLabel.includes('COVER')"
-                  [class.border-purple-200]="actionLabel.includes('COVER')"
-                  [class.bg-zinc-100]="!actionLabel.includes('UPLOAD') && !actionLabel.includes('DELETE') && !actionLabel.includes('COVER')"
-                  [class.text-zinc-700]="!actionLabel.includes('UPLOAD') && !actionLabel.includes('DELETE') && !actionLabel.includes('COVER')"
-                  [class.border-zinc-200]="!actionLabel.includes('UPLOAD') && !actionLabel.includes('DELETE') && !actionLabel.includes('COVER')">
-                  {{ actionLabel }}
-                </span>
-              </td>
-              <td class="py-2.5 px-3 font-medium text-zinc-900 truncate max-w-[200px]">
-                <div class="flex items-center gap-1.5 min-w-0">
-                  <span class="truncate">{{ (log.fileName && log.fileName !== '-') ? log.fileName : (log.details || 'Activity') }}</span>
-                  @if (log.classificationTag === 'EVENT_COVER') {
-                    <span class="shrink-0 px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 text-[10px] font-semibold">Cover</span>
-                  }
-                </div>
-              </td>
-              <td class="py-2.5 px-3 text-zinc-600 truncate max-w-[150px]">
-                {{ log.eventOrAlbum || 'Storage' }}
-              </td>
-              <td class="py-2.5 px-3 text-zinc-600">
-                <div class="flex items-center gap-2.5">
-                  <app-user-avatar
-                    [name]="log.actorName || 'User'"
-                    [avatarUrl]="log.actorAvatarUrl"
-                    size="sm"
-                    tone="dark"
-                    [decorative]="true" />
-                  <div class="min-w-0">
-                    <span class="font-medium text-zinc-900 truncate block">{{ log.actorName || 'User' }}</span>
-                    <span class="text-[10px] text-zinc-400 block uppercase font-medium">({{ log.role || 'USER' }})</span>
+    <div
+      #activityFeedScrollRoot
+      tabindex="0"
+      role="region"
+      aria-label="Chronological billing activity feed"
+      class="max-h-[62vh] overflow-y-auto custom-scrollbar space-y-6 pr-4 sm:pr-5">
+      @for (group of groupedLogs(); track group.key) {
+        <section class="space-y-2">
+          <h3 class="inline-block rounded-lg bg-[#e2e8f0]/80 px-3 py-1 text-xs font-semibold text-[#0f172a]">
+            {{ group.label }}
+          </h3>
+
+          <ol class="relative">
+            @for (log of group.entries; track log.id; let isFirst = $first; let isLast = $last) {
+              @let delta = getDeltaBytes(log);
+              <li
+                appActivityTimelineRow
+                [timestamp]="log.timestamp"
+                [isFirst]="isFirst"
+                [isLast]="isLast"
+                [visualKind]="resolveVisual(log)"
+              >
+                <p class="truncate text-sm text-[#334155]">
+                  <span class="font-semibold text-[#0f172a]">{{ log.actorName || 'User' }}</span>
+                  {{ describePrimary(log) }}
+                </p>
+                @if (describeSecondary(log); as secondary) {
+                  <p class="truncate text-xs text-[#64748b]">{{ secondary }}</p>
+                }
+
+                @if (visiblePreviewIds(log).length > 0 || delta !== 0) {
+                  <div timelineTrailing class="flex items-center gap-3">
+                    @if (visiblePreviewIds(log).length > 0) {
+                      <div class="hidden items-center gap-1.5 sm:flex">
+                        @for (pid of visiblePreviewIds(log); track pid) {
+                          <img
+                            [src]="getThumbUrl(pid)"
+                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                            (error)="onThumbError(pid)"
+                            class="h-9 w-12 rounded-lg border border-[#e2e8f0] bg-white object-cover"
+                          />
+                        }
+                        @if (getExtraCount(log) > 0) {
+                          <span class="flex h-9 min-w-9 items-center justify-center rounded-lg border border-[#e2e8f0] bg-white px-2 text-xs font-semibold text-[#0f172a]">
+                            +{{ getExtraCount(log) }}
+                          </span>
+                        }
+                      </div>
+                    }
+
+                    @if (delta !== 0) {
+                      <span
+                        class="w-20 text-right text-xs font-semibold tabular-nums"
+                        [class.text-emerald-700]="delta > 0"
+                        [class.text-red-600]="delta < 0">
+                        {{ formatSignedBytes(delta) }}
+                      </span>
+                    }
                   </div>
-                </div>
-              </td>
-              <td class="py-2.5 px-3 font-semibold"
-                [class.text-emerald-600]="(log.sizeDeltaBytes ?? 0) > 0"
-                [class.text-rose-600]="(log.sizeDeltaBytes ?? 0) < 0"
-                [class.text-zinc-400]="(log.sizeDeltaBytes ?? 0) === 0">
-                {{ formatSignedBytes(log.sizeDeltaBytes ?? 0) }}
-              </td>
-              <td class="py-2.5 px-3 text-zinc-500 text-[11px] whitespace-nowrap">
-                {{ log.timestamp | date:'MMM d, HH:mm' }}
-              </td>
-            </tr>
-          }
-        </tbody>
-      </table>
+                }
+              </li>
+            }
+          </ol>
+        </section>
+      }
 
       <app-infinite-scroll-trigger
         [hasMore]="hasMore()"
@@ -118,7 +160,7 @@
         [isLoadingMore]="isLoadingMore()"
         [itemCount]="logs().length"
         [totalCount]="totalElements()"
-        [scrollContainer]="activityScrollRoot"
+        [scrollContainer]="activityFeedScrollRoot"
         itemLabel="activities"
         (loadMore)="loadMoreRequested.emit()" />
     </div>

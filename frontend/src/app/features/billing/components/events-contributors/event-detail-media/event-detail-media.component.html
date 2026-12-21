@@ -18,8 +18,8 @@
         Videos ({{ ev.eventVideosCount }})
       </button>
       <button type="button" (click)="filterChange.emit('COVER')" class="px-3 py-1 rounded-lg font-semibold border transition cursor-pointer"
-        [class.bg-purple-900]="selectedFilter() === 'COVER'" [class.text-white]="selectedFilter() === 'COVER'" [class.border-purple-900]="selectedFilter() === 'COVER'"
-        [class.bg-purple-50]="selectedFilter() !== 'COVER'" [class.text-purple-700]="selectedFilter() !== 'COVER'" [class.border-purple-200]="selectedFilter() !== 'COVER'">
+        [class.bg-zinc-900]="selectedFilter() === 'COVER'" [class.text-white]="selectedFilter() === 'COVER'" [class.border-zinc-900]="selectedFilter() === 'COVER'"
+        [class.bg-zinc-100]="selectedFilter() !== 'COVER'" [class.text-zinc-700]="selectedFilter() !== 'COVER'" [class.border-zinc-200]="selectedFilter() !== 'COVER'">
         Event Covers ({{ ev.coversCount }})
       </button>
     </div>
@@ -74,7 +74,7 @@
                   <img [src]="getMediaUrl(item.id)" loading="lazy" (error)="hideOnError($event)" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200 relative z-10" alt="" />
                 }
                 @if (item.classificationTag === 'EVENT_COVER') {
-                  <span class="absolute top-2 left-2 text-[9px] font-bold text-white bg-purple-700/90 backdrop-blur-xs px-2 py-0.5 rounded-full shadow-xs z-20">Cover</span>
+                  <span class="absolute top-2 left-2 text-[9px] font-bold text-white bg-zinc-900/90 backdrop-blur-xs px-2 py-0.5 rounded-full shadow-xs z-20">Cover</span>
                 }
               </div>
               <div class="p-2.5">
@@ -110,7 +110,7 @@
                     </div>
                     <span class="truncate max-w-[200px]">{{ item.fileName }}</span>
                     @if (item.classificationTag === 'EVENT_COVER') {
-                      <span class="text-[9px] font-bold text-purple-700 bg-purple-50 border border-purple-200 px-1.5 py-0.2 rounded-xs">Cover</span>
+                      <span class="text-[9px] font-bold text-zinc-800 bg-zinc-100 border border-zinc-200 px-1.5 py-0.2 rounded-xs">Cover</span>
                     }
                   </td>
                   <td class="py-2.5 px-3 text-zinc-600">{{ item.mediaType }}</td>

@@ -31,6 +31,25 @@ export class AuthApiService {
   login(payload: LoginPayload): Observable<AuthResponse> {
     return this.http.post<AuthResponse>(`${this.baseUrl}/auth/login`, payload).pipe(
       tap(response => {
+        if (response.recoveryRequired) {
+          return;
+        }
+        if (this.isBrowser()) {
+          localStorage.setItem('token', response.token);
+          if (response.refreshToken) {
+            localStorage.setItem('refreshToken', response.refreshToken);
+          }
+        }
+        this.currentUserSignal.set(response.user);
+      })
+    );
+  }
+
+  recoverAccount(recoveryToken: string): Observable<AuthResponse> {
+    return this.http.post<AuthResponse>(`${this.baseUrl}/auth/recover-account`, {}, {
+      headers: { Authorization: `Bearer ${recoveryToken}` }
+    }).pipe(
+      tap(response => {
         if (this.isBrowser()) {
           localStorage.setItem('token', response.token);
           if (response.refreshToken) {

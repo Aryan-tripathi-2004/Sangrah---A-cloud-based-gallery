@@ -181,6 +181,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 HttpStatus.BAD_REQUEST, "Invalid Argument", ex.getMessage(), "bad-request", request));
     }
 
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<ProblemDetail> handleIllegalState(
+            IllegalStateException ex,
+            WebRequest request) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(buildProblemDetail(
+                HttpStatus.CONFLICT, "Operation Conflict", ex.getMessage(), "conflict", request));
+    }
+
     @ExceptionHandler(OptimisticLockingFailureException.class)
     public ResponseEntity<ProblemDetail> handleOptimisticLockingFailure(
             OptimisticLockingFailureException ex,
@@ -201,6 +209,21 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         log.warn("Forbidden access in Media service: {}", ex.getMessage());
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(buildProblemDetail(
                 HttpStatus.FORBIDDEN, "Forbidden", ex.getMessage(), "forbidden", request));
+    }
+
+    @ExceptionHandler(PurgeWindowActiveException.class)
+    public ResponseEntity<ProblemDetail> handlePurgeWindowActive(
+            PurgeWindowActiveException ex,
+            WebRequest request) {
+        ProblemDetail problem = buildProblemDetail(
+                HttpStatus.CONFLICT,
+                "Nightly Purge Window Active",
+                ex.getMessage(),
+                "nightly-purge-window",
+                request);
+        problem.setProperty("code", ex.getCode());
+        problem.setProperty("resumesAt", ex.getResumesAt());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
     }
 
     @ExceptionHandler(DuplicateKeyException.class)

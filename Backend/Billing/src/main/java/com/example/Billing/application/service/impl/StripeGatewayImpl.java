@@ -112,6 +112,35 @@ public class StripeGatewayImpl implements IStripeGateway {
     }
 
     @Override
+    public PaymentIntent createOffSessionPaymentIntent(
+            BigDecimal amount,
+            String customerId,
+            String paymentMethodId,
+            String invoiceId,
+            Map<String, String> metadata) throws StripeException {
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Payment amount must be positive for Stripe PaymentIntent");
+        }
+        long smallestUnitAmount = amount.multiply(BigDecimal.valueOf(100))
+                .setScale(0, RoundingMode.HALF_UP)
+                .longValueExact();
+
+        PaymentIntentCreateParams.Builder builder = PaymentIntentCreateParams.builder()
+                .setAmount(smallestUnitAmount)
+                .setCurrency(getCurrency())
+                .setCustomer(customerId)
+                .setPaymentMethod(paymentMethodId)
+                .setOffSession(true)
+                .setConfirm(true)
+                .setDescription("Auto-retry Invoice " + invoiceId);
+
+        if (metadata != null) {
+            builder.putAllMetadata(metadata);
+        }
+        return PaymentIntent.create(builder.build());
+    }
+
+    @Override
     public PaymentIntent retrievePaymentIntent(String paymentIntentId) throws StripeException {
         return PaymentIntent.retrieve(paymentIntentId);
     }

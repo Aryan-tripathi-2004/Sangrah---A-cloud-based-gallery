@@ -7,6 +7,7 @@ export type AnalyticsMetricTab = 'STORAGE' | 'COST' | 'UPLOADS_DELETIONS' | 'FIL
 
 export interface UnifiedTrendPoint {
   date: string;
+  timestamp?: string;
   uploadsBytes?: number;
   deletionsBytes?: number;
   cumulativeActiveStorageBytes?: number;
@@ -23,6 +24,13 @@ interface ChartCoord {
   uploadHeight: number;
   deleteHeight: number;
   point: UnifiedTrendPoint;
+}
+
+export interface XAxisTick {
+  x: number;
+  pct: number;
+  label: string;
+  transformClass: string;
 }
 
 export interface TrendTooltipData {
@@ -61,16 +69,28 @@ export class StorageTrendChartComponent {
   readonly currentTab = this.tabSig;
   readonly hoveredPoint = signal<TrendTooltipData | null>(null);
 
+  readonly yAxisLeftLabel = computed<string>(() => {
+    const mode = this.modeSig();
+    if (mode === 'overview') return 'Y: Storage (GB)';
+    const tab = this.tabSig();
+    if (tab === 'COST') return `Y: Daily Cost (${this.currencySymbol()})`;
+    if (tab === 'FILES') return 'Y: Active Files';
+    if (tab === 'UPLOADS_DELETIONS') return 'Y: Volume';
+    return 'Y: Storage (GB)';
+  });
+
+  readonly yAxisRightLabel = computed<string>(() => `Y: Daily Cost (${this.currencySymbol()})`);
+
   readonly chartMetrics = computed(() => {
     const curr = this.currencySymbol();
     const pts = this.pointsSig();
     const mode = this.modeSig();
     const tab = this.tabSig();
-    const plotX0 = mode === 'overview' ? 50 : 45;
-    const plotX1 = mode === 'overview' ? 450 : 465;
+    const plotX0 = mode === 'overview' ? 48 : 50;
+    const plotX1 = mode === 'overview' ? 452 : 478;
     const plotWidth = plotX1 - plotX0;
-    const plotY0 = mode === 'overview' ? 25 : 20;
-    const plotY1 = mode === 'overview' ? 175 : 170;
+    const plotY0 = 18;
+    const plotY1 = 168;
     const plotHeight = plotY1 - plotY0;
 
     if (pts.length === 0) {
@@ -91,6 +111,7 @@ export class StorageTrendChartComponent {
         areaPath: '',
         costPath: '',
         coords: [] as ChartCoord[],
+        xTicks: [] as XAxisTick[],
       };
     }
 
@@ -211,6 +232,7 @@ export class StorageTrendChartComponent {
       areaPath,
       costPath,
       coords,
+      xTicks: this.buildXAxisTicks(coords),
     };
   }
 
@@ -281,7 +303,82 @@ export class StorageTrendChartComponent {
       ? `${primaryPath} L ${coords[coords.length - 1].x} ${plotY1} L ${coords[0].x} ${plotY1} Z`
       : '';
 
-    return { plotX0, plotX1, plotY0, plotY1, yLabelsLeft, yLabelsRight: [], primaryPath, areaPath, costPath: '', coords };
+    return {
+      plotX0,
+      plotX1,
+      plotY0,
+      plotY1,
+      yLabelsLeft,
+      yLabelsRight: [],
+      primaryPath,
+      areaPath,
+      costPath: '',
+      coords,
+      xTicks: this.buildXAxisTicks(coords),
+    };
+  }
+
+  private buildXAxisTicks(coords: ChartCoord[]): XAxisTick[] {
+    const n = coords.length;
+    if (n === 0) return [];
+    if (n === 1) {
+      return [{
+        x: coords[0].x,
+        pct: (coords[0].x / 500) * 100,
+        label: this.formatShortAxisDate(coords[0].point),
+        transformClass: '-translate-x-1/2',
+      }];
+    }
+
+    const minSpacingSvgUnits = 58;
+    const selectedIndices: number[] = [0];
+    let lastX = coords[0].x;
+    const targetSlots = Math.min(5, n - 1);
+    const idealStep = Math.max(1, Math.floor((n - 1) / targetSlots));
+
+    for (let i = idealStep; i < n - 1; i += idealStep) {
+      const candidateX = coords[i].x;
+      const distFromPrev = candidateX - lastX;
+      const distFromEnd = coords[n - 1].x - candidateX;
+      if (distFromPrev >= minSpacingSvgUnits && distFromEnd >= minSpacingSvgUnits * 0.85) {
+        selectedIndices.push(i);
+        lastX = candidateX;
+      }
+    }
+    if (coords[n - 1].x - lastX >= 28) {
+      selectedIndices.push(n - 1);
+    } else if (selectedIndices.length > 1) {
+      selectedIndices[selectedIndices.length - 1] = n - 1;
+    }
+
+    return selectedIndices.map((idx, tickIdx) => {
+      const coord = coords[idx];
+      const pct = (coord.x / 500) * 100;
+      let transformClass = '-translate-x-1/2';
+      if (tickIdx === 0 && pct < 6) {
+        transformClass = 'translate-x-0';
+      } else if (tickIdx === selectedIndices.length - 1 && pct > 94) {
+        transformClass = '-translate-x-full';
+      }
+      return {
+        x: coord.x,
+        pct,
+        label: this.formatShortAxisDate(coord.point),
+        transformClass,
+      };
+    });
+  }
+
+  private formatShortAxisDate(pt: UnifiedTrendPoint): string {
+    if (pt.timestamp) {
+      const parsed = new Date(pt.timestamp);
+      if (!Number.isNaN(parsed.getTime())) {
+        return parsed.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+      }
+    }
+    const raw = (pt.date || '').trim();
+    const commaIdx = raw.indexOf(',');
+    return commaIdx > 0 ? raw.slice(0, commaIdx) : raw;
   }
 
   private smoothPath(pts: Array<{ x: number; y: number }>): string {

@@ -1,8 +1,13 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { tap } from 'rxjs/operators';
-import { User } from '../models/api.models';
+import {
+  ChangePasswordPayload,
+  PublicProfileResponse,
+  User,
+  UsernameAvailabilityResponse,
+} from '../models/api.models';
 import { AuthApiService } from './auth-api.service';
 import { API_BASE_URL } from '../../config/api.tokens';
 
@@ -11,6 +16,15 @@ export class UserApiService {
   private readonly http = inject(HttpClient);
   private readonly authApi = inject(AuthApiService);
   private readonly baseUrl = `${inject(API_BASE_URL)}/api/v1`;
+
+  checkUsernameAvailability(username: string): Observable<UsernameAvailabilityResponse> {
+    const params = new HttpParams().set('username', username);
+    return this.http.get<UsernameAvailabilityResponse>(`${this.baseUrl}/users/availability`, { params });
+  }
+
+  getPublicProfile(username: string): Observable<PublicProfileResponse> {
+    return this.http.get<PublicProfileResponse>(`${this.baseUrl}/users/public/${encodeURIComponent(username)}`);
+  }
 
   getProfile(): Observable<User> {
     return this.http.get<User>(`${this.baseUrl}/users/profile`).pipe(
@@ -24,6 +38,10 @@ export class UserApiService {
     );
   }
 
+  changePassword(payload: ChangePasswordPayload): Observable<{ message?: string }> {
+    return this.http.post<{ message?: string }>(`${this.baseUrl}/users/change-password`, payload);
+  }
+
   uploadProfilePicture(file: File): Observable<User> {
     const formData = new FormData();
     formData.append('file', file);
@@ -32,8 +50,9 @@ export class UserApiService {
     );
   }
 
-  deleteAccount(): Observable<void> {
-    return this.http.delete<void>(`${this.baseUrl}/users/profile`).pipe(
+  deleteAccount(immediate = false): Observable<{ message?: string; scheduledPurgeAt?: string }> {
+    const params = new HttpParams().set('immediate', String(immediate));
+    return this.http.delete<{ message?: string; scheduledPurgeAt?: string }>(`${this.baseUrl}/users/profile`, { params }).pipe(
       tap(() => this.authApi.setCurrentUser(null))
     );
   }

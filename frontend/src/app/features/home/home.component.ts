@@ -1,6 +1,6 @@
-import { Component, ChangeDetectionStrategy } from '@angular/core';
-
+import { Component, ChangeDetectionStrategy, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { AuthService } from '../../core/auth/auth.service';
 import { LayoutComponent } from '../../shared/layout/layout.component';
 
 @Component({
@@ -10,4 +10,6 @@ import { LayoutComponent } from '../../shared/layout/layout.component';
   imports: [RouterLink, LayoutComponent],
   templateUrl: './home.component.html',
 })
-export class HomeComponent {}
+export class HomeComponent {
+  readonly isAuthenticated = inject(AuthService).isAuthenticated;
+}

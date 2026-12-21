@@ -196,6 +196,17 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 HttpStatus.CONFLICT, "Duplicate Resource Conflict", "A conflicting resource already exists.", "conflict", request));
     }
 
+    @ExceptionHandler(PurgeWindowActiveException.class)
+    public ResponseEntity<ProblemDetail> handlePurgeWindowActive(
+            PurgeWindowActiveException ex,
+            WebRequest request) {
+        ProblemDetail problem = buildProblemDetail(
+                HttpStatus.CONFLICT, "Nightly Purge Window Active", ex.getMessage(), "nightly-purge-window-active", request);
+        problem.setProperty("code", ex.getCode());
+        problem.setProperty("resumesAt", ex.getResumesAt());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+    }
+
     @Override
     protected ResponseEntity<Object> handleMissingServletRequestParameter(
             @NonNull MissingServletRequestParameterException ex,

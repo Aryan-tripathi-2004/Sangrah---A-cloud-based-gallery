@@ -27,7 +27,7 @@ public class BillingSettingsInitializerImpl implements IBillingSettingsInitializ
     @Value("${billing.free-tier-bytes:0}")
     private long defaultFreeTierBytes;
 
-    @Value("${billing.storage.limit.bytes:5368709120}")
+    @Value("${billing.storage.limit.bytes:107374182400}")
     private long defaultStorageLimitBytes;
 
     @Value("${billing.default.cost-alert-threshold:100.0}")

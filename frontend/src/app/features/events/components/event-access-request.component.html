@@ -1,143 +1,187 @@
-@if (errorMessage) {
-  <div class="bg-red-500/10 border border-red-500/30 rounded-lg p-4 text-center my-4">
-    <p class="text-red-400 font-semibold">⚠️ {{ errorMessage }}</p>
-    <button (click)="checkAccessStatus()" class="mt-2 text-xs text-blue-400 hover:underline">Retry</button>
+@if (errorMessage()) {
+  <div class="my-4 rounded-xl border border-red-200 bg-red-50 p-4 text-center">
+    <p class="text-sm font-medium text-red-700">{{ errorMessage() }}</p>
+    <button
+      type="button"
+      (click)="checkAccessStatus()"
+      class="mt-2 cursor-pointer text-xs font-semibold text-[#0f172a] underline"
+    >
+      Retry
+    </button>
   </div>
 }
 
-<!-- Shows if event is PROTECTED and user is not owner and doesn't have access -->
-@if (shouldShowComponent && !isModalMode) {
-  <div class="space-y-4">
-    <!-- Status States -->
-    @if (requestStatus === 'none' && showRequestButton && !hideButton) {
-      <div class="text-center">
+@if (shouldShowComponent() && !isModalMode) {
+  <div class="rounded-2xl border border-[#e2e8f0] bg-white p-6 text-center shadow-xs">
+    @if (requestStatus() === 'none' && showRequestButton() && !hideButton()) {
+      <div class="mx-auto max-w-md space-y-3">
+        <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#f8fafc] border border-[#e2e8f0] text-[#0f172a]">
+          <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+          </svg>
+        </div>
+        <h3 class="text-lg font-semibold text-[#0f172a]">Protected Event</h3>
+        <p class="text-sm text-[#64748b]">Request access from the event owner or collaborators to view and upload photos.</p>
         <button
+          type="button"
           (click)="openRequestForm()"
-          class="px-6 py-3 bg-orange-600 hover:bg-orange-700 rounded-lg font-semibold">
-          🔓 Request Access to This Event
+          class="cursor-pointer rounded-xl bg-[#0f172a] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800"
+        >
+          Request Access
         </button>
-        <p class="text-slate-400 mt-2">This event is protected. Contact owner for access.</p>
       </div>
     }
-    @if (requestStatus === 'pending') {
-      <div class="bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-4">
-        <p class="text-yellow-400 font-semibold">⏳ Pending Approval</p>
-        <p class="text-sm text-slate-400">Waiting for owner to review your request</p>
-        @if (requestCreatedAt) {
-          <p class="text-xs text-slate-500 mt-2">Requested: {{ requestCreatedAt | date:'short' }}</p>
+
+    @if (requestStatus() === 'pending') {
+      <div class="mx-auto max-w-md space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-left">
+        <div class="flex items-center justify-between gap-3">
+          <span class="text-sm font-semibold text-amber-800">Pending Approval</span>
+          <span class="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800">Waiting</span>
+        </div>
+        <p class="text-xs text-amber-700">Your access request is waiting for review.</p>
+        @if (requestCreatedAt(); as created) {
+          <p class="text-xs text-[#64748b]">Requested {{ created | date:'mediumDate' }}</p>
         }
         <button
-          (click)="withdrawRequest()"
-          [disabled]="isSubmitting"
-          class="mt-3 px-4 py-2 bg-red-600 hover:bg-red-700 disabled:bg-slate-600 rounded text-sm font-semibold">
-          {{ isSubmitting ? '⏳ Withdrawing...' : '✕ Withdraw Request' }}
+          type="button"
+          (click)="promptWithdraw()"
+          [disabled]="isSubmitting()"
+          class="mt-2 cursor-pointer rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-medium text-red-700 transition hover:bg-red-50"
+        >
+          Withdraw Request
         </button>
       </div>
     }
-    @if (requestStatus === 'approved') {
-      <div class="bg-green-500/10 border border-green-500/30 rounded-lg p-4">
-        <p class="text-green-400 font-semibold">✅ Access Approved</p>
-        <p class="text-sm text-slate-400">You can now view and upload media to this event</p>
-        @if (expiresAt && expiresAt !== 'FOREVER') {
-          <p class="text-xs text-slate-500 mt-2">
-            Expires: {{ expiresAt | date:'short' }}
-          </p>
-        }
-        @if (expiresAt === 'FOREVER') {
-          <p class="text-xs text-slate-500 mt-2">
-            Permanent access (no expiration)
-          </p>
+
+    @if (requestStatus() === 'approved') {
+      <div class="mx-auto max-w-md rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-left">
+        <p class="text-sm font-semibold text-emerald-800">Access Approved</p>
+        <p class="mt-0.5 text-xs text-emerald-700">You can browse this event album and contribute media when allowed.</p>
+        @if (expiresAt() && expiresAt() !== 'FOREVER') {
+          <p class="mt-1.5 text-xs text-[#64748b]">Expires: {{ expiresAt() | date:'mediumDate' }}</p>
         }
       </div>
     }
-    <!-- Retry access for expired/rejected/revoked states -->
-    @if (requestStatus === 'expired' || requestStatus === 'rejected' || requestStatus === 'revoked') {
-      <div class="text-center">
+
+    @if (requestStatus() === 'expired' || requestStatus() === 'rejected' || requestStatus() === 'revoked') {
+      <div class="mx-auto max-w-md space-y-3">
+        <p class="text-sm font-semibold text-[#0f172a]">
+          Your previous access request was {{ requestStatus() }}.
+        </p>
+        @if (rejectionReason()) {
+          <p class="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2 text-xs text-[#334155]">
+            "{{ rejectionReason() }}"
+          </p>
+        }
         <button
-          (click)="showReRequestForm = true"
-          class="px-6 py-3 bg-orange-600 hover:bg-orange-700 rounded-lg font-semibold">
-          🔓 Request Access
+          type="button"
+          (click)="showReRequestForm.set(true)"
+          class="cursor-pointer rounded-xl bg-[#0f172a] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800"
+        >
+          Request Access Again
         </button>
-        <p class="text-slate-400 mt-2">You can request access to this event again.</p>
-      </div>
-    }
-    <!-- Request Form Modal -->
-    @if (showRequestForm) {
-      <div class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-        <div class="bg-slate-800 rounded-lg p-6 max-w-md w-full mx-4">
-          <h3 class="text-xl font-bold mb-4">Request Access</h3>
-          <p class="text-slate-400 mb-4">Send a message with your request (optional):</p>
-          <textarea
-            [(ngModel)]="requestMessage"
-            placeholder="Hey Owner..!! I want to access your event."
-          class="w-full bg-slate-700 rounded p-3 text-white mb-4 h-24 border border-slate-600 focus:border-blue-500 outline-none resize-none"></textarea>
-          <div class="flex gap-3">
-            <button
-              (click)="submitRequest()"
-              [disabled]="isSubmitting"
-              class="flex-1 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-600 py-2 rounded font-semibold">
-              {{ isSubmitting ? '⏳ Requesting...' : '📤 Send Request' }}
-            </button>
-            <button
-              (click)="closeForm()"
-              class="flex-1 bg-slate-700 hover:bg-slate-600 py-2 rounded font-semibold">
-              Cancel
-            </button>
-          </div>
-        </div>
-      </div>
-    }
-    <!-- Request Form Modal (used for initial request and retry states) -->
-    @if (showReRequestForm) {
-      <div class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-        <div class="bg-slate-800 rounded-lg p-6 max-w-md w-full mx-4">
-          <h3 class="text-xl font-bold mb-4">Request Access</h3>
-          <p class="text-slate-400 mb-4">Send a message with your request (optional):</p>
-          <textarea
-            [(ngModel)]="reRequestMessage"
-            placeholder="Why would you like access again?"
-          class="w-full bg-slate-700 rounded p-3 text-white mb-4 h-24 border border-slate-600 focus:border-blue-500 outline-none resize-none"></textarea>
-          <div class="flex gap-3">
-            <button
-              (click)="submitReRequest()"
-              [disabled]="isSubmitting"
-              class="flex-1 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-600 py-2 rounded font-semibold">
-              {{ isSubmitting ? '⏳ Requesting...' : '📤 Send Request' }}
-            </button>
-            <button
-              (click)="closeForm()"
-              class="flex-1 bg-slate-700 hover:bg-slate-600 py-2 rounded font-semibold">
-              Cancel
-            </button>
-          </div>
-        </div>
       </div>
     }
   </div>
 }
 
-@if (shouldShowComponent && isModalMode) {
-  <div class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-    <div class="bg-slate-800 rounded-lg p-6 max-w-md w-full mx-4">
-      <h3 class="text-xl font-bold mb-4">Request Access</h3>
-      <p class="text-slate-400 mb-4">Send a message with your request (optional):</p>
+<!-- Initial Request Modal -->
+@if (showRequestForm()) {
+  <div
+    class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="req-access-title"
+  >
+    <div class="w-full max-w-md rounded-2xl border border-[#e2e8f0] bg-white p-6 shadow-xl">
+      <div class="mb-4 flex items-center justify-between">
+        <h3 id="req-access-title" class="text-lg font-semibold text-[#0f172a]">Request Access</h3>
+        <button type="button" (click)="closeForm()" class="cursor-pointer rounded-lg p-1.5 text-[#64748b] hover:bg-[#f8fafc]" aria-label="Close">
+          <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <p class="mb-3 text-sm text-[#64748b]">Include an optional note so the host knows who you are:</p>
       <textarea
-        [(ngModel)]="requestMessage"
-        placeholder="Hey Owner..!! I want to access your event."
-      class="w-full bg-slate-700 rounded p-3 text-white mb-4 h-24 border border-slate-600 focus:border-blue-500 outline-none resize-none"></textarea>
-      <div class="flex gap-3">
+        [ngModel]="requestMessage()"
+        (ngModelChange)="requestMessage.set($event)"
+        rows="3"
+        placeholder="Hi, I attended the event and would love to view and share photos."
+        class="mb-4 w-full resize-none rounded-xl border border-[#e2e8f0] bg-white p-3 text-sm text-[#0f172a] placeholder-[#94a3b8] outline-none focus:border-[#0f172a]"
+      ></textarea>
+      <div class="flex justify-end gap-2">
         <button
-          (click)="submitRequest()"
-          [disabled]="isSubmitting"
-          class="flex-1 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-600 py-2 rounded font-semibold">
-          {{ isSubmitting ? '⏳ Requesting...' : '📤 Send Request' }}
+          type="button"
+          (click)="closeForm()"
+          class="cursor-pointer rounded-xl border border-[#e2e8f0] bg-white px-4 py-2 text-sm font-medium text-[#334155] hover:bg-[#f8fafc]"
+        >
+          Cancel
         </button>
         <button
-          (click)="closeForm()"
-          class="flex-1 bg-slate-700 hover:bg-slate-600 py-2 rounded font-semibold">
-          Cancel
+          type="button"
+          (click)="submitRequest()"
+          [disabled]="isSubmitting()"
+          class="cursor-pointer rounded-xl bg-[#0f172a] px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+        >
+          {{ isSubmitting() ? 'Sending...' : 'Send Request' }}
         </button>
       </div>
     </div>
   </div>
 }
+
+<!-- Re-Request Modal -->
+@if (showReRequestForm()) {
+  <div
+    class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="rereq-access-title"
+  >
+    <div class="w-full max-w-md rounded-2xl border border-[#e2e8f0] bg-white p-6 shadow-xl">
+      <div class="mb-4 flex items-center justify-between">
+        <h3 id="rereq-access-title" class="text-lg font-semibold text-[#0f172a]">Request Access Again</h3>
+        <button type="button" (click)="closeForm()" class="cursor-pointer rounded-lg p-1.5 text-[#64748b] hover:bg-[#f8fafc]" aria-label="Close">
+          <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <textarea
+        [ngModel]="reRequestMessage()"
+        (ngModelChange)="reRequestMessage.set($event)"
+        rows="3"
+        placeholder="Optional message for the event host..."
+        class="mb-4 w-full resize-none rounded-xl border border-[#e2e8f0] bg-white p-3 text-sm text-[#0f172a] placeholder-[#94a3b8] outline-none focus:border-[#0f172a]"
+      ></textarea>
+      <div class="flex justify-end gap-2">
+        <button
+          type="button"
+          (click)="closeForm()"
+          class="cursor-pointer rounded-xl border border-[#e2e8f0] bg-white px-4 py-2 text-sm font-medium text-[#334155] hover:bg-[#f8fafc]"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          (click)="submitReRequest()"
+          [disabled]="isSubmitting()"
+          class="cursor-pointer rounded-xl bg-[#0f172a] px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+        >
+          {{ isSubmitting() ? 'Sending...' : 'Send Request' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<app-confirm-dialog
+  [open]="confirmWithdrawOpen()"
+  title="Withdraw access request?"
+  message="Your request will be cleared from the event host queue."
+  confirmLabel="Withdraw"
+  [destructive]="true"
+  (confirmed)="confirmWithdraw()"
+  (cancelled)="confirmWithdrawOpen.set(false)"
+></app-confirm-dialog>

@@ -1,5 +1,7 @@
 package com.example.Gallery.infrastructure.client;
 
+import com.example.Gallery.api.dto.response.GalleryChunkUploadSessionResponse;
+import com.example.Gallery.infrastructure.client.dto.ChunkUploadInitInternalRequest;
 import com.example.Gallery.infrastructure.client.dto.MediaServiceDeleteResponse;
 import com.example.Gallery.infrastructure.client.dto.MediaServiceDetailResponse;
 import com.example.Gallery.infrastructure.client.dto.MediaServiceStorageUsageResponse;
@@ -32,6 +34,23 @@ public interface MediaServiceClient {
     @PostMapping("/internal/api/v1/media/{mediaId}/restore")
     MediaServiceDetailResponse restoreMedia(
             @PathVariable("mediaId") String mediaId,
+            @RequestParam("userId") String userId
+    );
+
+    @DeleteMapping("/internal/api/v1/media/{mediaId}/permanent")
+    MediaServiceDeleteResponse permanentlyDeleteMedia(
+            @PathVariable("mediaId") String mediaId,
+            @RequestParam("userId") String userId
+    );
+
+    @PostMapping("/internal/api/v1/media/uploads/init")
+    GalleryChunkUploadSessionResponse initChunkUpload(
+            @RequestBody ChunkUploadInitInternalRequest request
+    );
+
+    @PostMapping("/internal/api/v1/media/uploads/{sessionId}/complete")
+    MediaServiceDetailResponse completeChunkUpload(
+            @PathVariable("sessionId") String sessionId,
             @RequestParam("userId") String userId
     );
 

@@ -6,6 +6,7 @@ import com.example.Notification.api.dto.request.NotificationRequest;
 import com.example.Notification.api.dto.response.NotificationResponse;
 import com.example.Notification.infrastructure.persistence.document.NotificationDocument;
 import com.example.Notification.infrastructure.persistence.document.NotificationPayload;
+import com.example.Notification.shared.enums.NotificationCategory;
 import org.mapstruct.InjectionStrategy;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
@@ -23,13 +24,14 @@ import java.time.ZoneOffset;
         componentModel = MappingConstants.ComponentModel.SPRING,
         injectionStrategy = InjectionStrategy.CONSTRUCTOR,
         unmappedTargetPolicy = ReportingPolicy.IGNORE,
-        imports = {Instant.class}
+        imports = {Instant.class, NotificationCategory.class}
 )
 public interface NotificationMapper {
 
     /**
      * Convert NotificationDocument to NotificationResponse DTO
      */
+    @Mapping(target = "category", expression = "java(document.getCategory() != null ? document.getCategory() : NotificationCategory.resolve(document.getType(), document.getPayload()))")
     NotificationResponse toResponse(NotificationDocument document);
 
     /**

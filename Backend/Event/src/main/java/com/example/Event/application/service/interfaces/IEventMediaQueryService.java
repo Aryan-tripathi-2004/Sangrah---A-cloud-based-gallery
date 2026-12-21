@@ -2,6 +2,7 @@ package com.example.Event.application.service.interfaces;
 
 import com.example.Event.api.dto.response.EventMediaCollectionResponse;
 import com.example.Event.api.dto.response.EventMediaDetailResponse;
+import com.example.Event.api.dto.response.UserEventMediaListResponse;
 import org.springframework.data.domain.Pageable;
 
 /**
@@ -20,4 +21,8 @@ public interface IEventMediaQueryService {
     EventMediaCollectionResponse getMediaCollection(String eventId, String userId, String view, Integer page, Integer size);
 
     EventMediaDetailResponse getAuthorizedMediaDetails(String eventId, String mediaId, String userId);
+
+    UserEventMediaListResponse getUserProfileMedia(String targetUserId, String viewerUserId, Pageable pageable);
+
+    UserEventMediaListResponse getUserProfileMedia(String targetUserId, String viewerUserId, Integer page, Integer size);
 }

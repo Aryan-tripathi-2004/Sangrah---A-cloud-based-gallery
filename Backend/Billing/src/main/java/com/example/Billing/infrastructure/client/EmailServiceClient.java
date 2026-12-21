@@ -29,7 +29,7 @@ public interface EmailServiceClient {
     ) {}
 
     @PostMapping(
-            value = "/api/v1/email",
+            value = "/internal/api/v1/email",
             consumes = MediaType.APPLICATION_JSON_VALUE
     )
     void sendInvoicePaidEmail(@RequestBody EmailSendRequest request);

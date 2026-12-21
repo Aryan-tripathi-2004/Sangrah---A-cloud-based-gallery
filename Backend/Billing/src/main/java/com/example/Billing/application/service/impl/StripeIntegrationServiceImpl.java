@@ -1,5 +1,6 @@
 package com.example.Billing.application.service.impl;
 
+import com.example.Billing.api.dto.response.StripeConfigResponse;
 import com.example.Billing.api.dto.response.UserBillingSettingsDTO;
 import com.example.Billing.application.service.interfaces.IBillingSettingsInitializer;
 import com.example.Billing.application.service.interfaces.IStripeGateway;
@@ -38,8 +39,8 @@ public class StripeIntegrationServiceImpl implements IStripeIntegrationService {
     }
 
     @Override
-    public com.example.Billing.api.dto.response.StripeConfigResponse getStripeConfig() {
-        return com.example.Billing.api.dto.response.StripeConfigResponse.builder()
+    public StripeConfigResponse getStripeConfig() {
+        return StripeConfigResponse.builder()
                 .stripePublishableKey(stripeGateway.getPublishableKey())
                 .stripeConfigured(stripeGateway.isConfigured())
                 .currency(billingCalculator.getCurrency())

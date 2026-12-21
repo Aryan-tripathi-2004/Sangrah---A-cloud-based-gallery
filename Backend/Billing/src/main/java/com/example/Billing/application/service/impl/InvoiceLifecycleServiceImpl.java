@@ -17,11 +17,13 @@ import com.example.Billing.shared.exception.BillingProcessingException;
 import com.example.Billing.shared.exception.ForbiddenOperationException;
 import com.example.Billing.shared.exception.ResourceNotFoundException;
 import com.example.Billing.shared.util.BillingCalculator;
+import com.example.Billing.shared.util.PaginationUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -98,27 +100,39 @@ public class InvoiceLifecycleServiceImpl implements IInvoiceLifecycleService {
     }
 
     @Override
-    public Page<InvoiceDTO> getInvoiceHistory(String userId, Pageable pageable) {
-        Pageable bounded = com.example.Billing.shared.util.PaginationUtils.clamp(
-                pageable, 15, com.example.Billing.shared.util.PaginationUtils.MAX_PAGE_SIZE,
-                org.springframework.data.domain.Sort.by(
-                        org.springframework.data.domain.Sort.Direction.DESC, "issuedDate"));
-        log.info("📄 Fetching paginated invoices for user {} - page: {} size: {}",
-                userId, bounded.getPageNumber(), bounded.getPageSize());
+    public Page<InvoiceDTO> getInvoiceHistory(String userId, Instant startDate, Instant endDate, Pageable pageable) {
+        Pageable bounded = PaginationUtils.clamp(
+                pageable, 15, PaginationUtils.MAX_PAGE_SIZE,
+                Sort.by(Sort.Direction.DESC, "issuedDate"));
+        log.info("Fetching paginated invoices for user {} - page: {} size: {} window: {}..{}",
+                userId, bounded.getPageNumber(), bounded.getPageSize(), startDate, endDate);
 
-        return invoiceRepository.findByUserIdOrderByIssuedDateDesc(userId, bounded)
+        if (startDate == null && endDate == null) {
+            return invoiceRepository.findByUserIdOrderByIssuedDateDesc(userId, bounded)
+                .map(doc -> invoiceMapper.toDTO(doc, calculator));
+        }
+        Instant effectiveStart = startDate != null ? startDate : Instant.EPOCH;
+        Instant effectiveEnd = endDate != null ? endDate : Instant.now();
+        return invoiceRepository.findByUserIdAndPeriodOverlapOrderByIssuedDateDesc(
+                userId, effectiveStart, effectiveEnd, bounded)
             .map(doc -> invoiceMapper.toDTO(doc, calculator));
     }
 
     @Override
-    public Page<PaymentDTO> getPaymentHistory(String userId, Pageable pageable) {
-        Pageable bounded = com.example.Billing.shared.util.PaginationUtils.clamp(
-                pageable, 10, 100, org.springframework.data.domain.Sort.by(
-                        org.springframework.data.domain.Sort.Direction.DESC, "transactionDate"));
-        log.info("💳 Fetching payment history for user {} - page: {} size: {}",
-                userId, bounded.getPageNumber(), bounded.getPageSize());
+    public Page<PaymentDTO> getPaymentHistory(String userId, Instant startDate, Instant endDate, Pageable pageable) {
+        Pageable bounded = PaginationUtils.clamp(
+                pageable, 10, 100, Sort.by(Sort.Direction.DESC, "transactionDate"));
+        log.info("Fetching payment history for user {} - page: {} size: {} window: {}..{}",
+                userId, bounded.getPageNumber(), bounded.getPageSize(), startDate, endDate);
 
-        return paymentRepository.findByUserIdOrderByTransactionDateDesc(userId, bounded)
+        if (startDate == null && endDate == null) {
+            return paymentRepository.findByUserIdOrderByTransactionDateDesc(userId, bounded)
+                .map(paymentMapper::toDTO);
+        }
+        Instant effectiveStart = startDate != null ? startDate : Instant.EPOCH;
+        Instant effectiveEnd = endDate != null ? endDate : Instant.now();
+        return paymentRepository.findByUserIdAndTransactionDateRangeOrderByTransactionDateDesc(
+                userId, effectiveStart, effectiveEnd, bounded)
             .map(paymentMapper::toDTO);
     }
 

@@ -1,11 +1,16 @@
 package com.example.Media.api.controller;
 
+import com.example.Media.api.dto.request.ChunkUploadInitRequest;
+import com.example.Media.api.dto.response.BulkPermanentDeleteResponse;
+import com.example.Media.api.dto.response.ChunkUploadSessionResponse;
 import com.example.Media.api.dto.response.MediaDeleteResponse;
 import com.example.Media.api.dto.response.MediaResponse;
+import com.example.Media.application.service.interfaces.IChunkedUploadService;
 import com.example.Media.application.service.interfaces.IMediaService;
 import com.example.Media.shared.enums.ClassificationTag;
 import com.example.Media.shared.enums.MediaDomain;
 import com.example.Media.shared.enums.UploaderRole;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -21,6 +26,7 @@ import java.util.List;
 public class InternalMediaController {
 
     private final IMediaService mediaService;
+    private final IChunkedUploadService chunkedUploadService;
 
     @PostMapping("/upload")
     public ResponseEntity<MediaResponse> upload(
@@ -75,6 +81,13 @@ public class InternalMediaController {
         return mediaService.permanentlyDeleteMedia(mediaId, userId, "INTERNAL");
     }
 
+    @PostMapping("/bulk/permanent-delete")
+    public BulkPermanentDeleteResponse permanentDeleteBulk(
+            @RequestBody List<String> mediaIds,
+            @RequestParam String userId) {
+        return mediaService.permanentlyDeleteMediaBulk(mediaIds, userId, "INTERNAL");
+    }
+
     @PutMapping("/{mediaId}/classify")
     public void reclassify(
             @PathVariable String mediaId,
@@ -84,5 +97,39 @@ public class InternalMediaController {
             @RequestParam(required = false) ClassificationTag classificationTag,
             @RequestParam(required = false) String ownerUserId) {
         mediaService.reclassifyMedia(mediaId, domain, entityRefId, entityName, classificationTag, ownerUserId);
+    }
+
+    @PostMapping("/{mediaId}/clone")
+    public ResponseEntity<MediaResponse> cloneMedia(
+            @PathVariable String mediaId,
+            @RequestParam String targetUserId,
+            @RequestParam MediaDomain targetDomain,
+            @RequestParam(required = false) String targetEntityRefId,
+            @RequestParam(required = false) String targetEntityName,
+            @RequestParam(required = false) ClassificationTag classificationTag,
+            @RequestParam(required = false) String uploaderUserId,
+            @RequestParam(required = false) String uploaderName,
+            @RequestParam(required = false) UploaderRole uploaderRole) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(
+                mediaService.cloneMediaInternal(mediaId, targetUserId, targetDomain, targetEntityRefId,
+                        targetEntityName, classificationTag, uploaderUserId, uploaderName, uploaderRole));
+    }
+
+    @PostMapping("/uploads/init")
+    public ResponseEntity<ChunkUploadSessionResponse> initChunkUpload(
+            @Valid @RequestBody ChunkUploadInitRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(chunkedUploadService.initSession(request));
+    }
+
+    @PostMapping("/uploads/{sessionId}/complete")
+    public ResponseEntity<MediaResponse> completeChunkUpload(
+            @PathVariable String sessionId,
+            @RequestParam String userId) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(chunkedUploadService.completeSession(sessionId, userId));
+    }
+
+    @DeleteMapping("/user/{userId}/purge")
+    public ResponseEntity<Long> purgeAllUserMedia(@PathVariable String userId) {
+        return ResponseEntity.ok(mediaService.purgeAllUserMediaInternal(userId));
     }
 }

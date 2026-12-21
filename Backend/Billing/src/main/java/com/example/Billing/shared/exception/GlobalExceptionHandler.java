@@ -170,6 +170,23 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 HttpStatus.CONFLICT, "Operation Conflict", ex.getMessage(), "conflict", request));
     }
 
+    @ExceptionHandler(PurgeWindowActiveException.class)
+    public ResponseEntity<ProblemDetail> handlePurgeWindowActive(
+            PurgeWindowActiveException ex,
+            WebRequest request) {
+        ProblemDetail problem = buildProblemDetail(
+                HttpStatus.CONFLICT,
+                "Nightly Purge Window Active",
+                ex.getMessage(),
+                "nightly-purge-window-active",
+                request);
+        problem.setProperty("errorCode", "NIGHTLY_PURGE_WINDOW_ACTIVE");
+        if (ex.getResumesAt() != null) {
+            problem.setProperty("resumesAt", ex.getResumesAt().toString());
+        }
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+    }
+
     @ExceptionHandler(DuplicateKeyException.class)
     public ResponseEntity<ProblemDetail> handleDuplicateKey(
             DuplicateKeyException ex,

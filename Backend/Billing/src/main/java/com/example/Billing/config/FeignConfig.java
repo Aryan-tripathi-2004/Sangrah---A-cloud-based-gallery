@@ -23,7 +23,7 @@ public class FeignConfig {
     @Bean
     public RequestInterceptor internalServiceTokenInterceptor(
             @Value("${internal.service.header:X-Internal-Service-Token}") String headerName,
-            @Value("${internal.service.secret:sangrah_internal_service_secret_change_in_prod}") String secret) {
+            @Value("${internal.service.secret:}") String secret) {
         return requestTemplate -> {
             if (secret != null && !secret.isBlank()) {
                 requestTemplate.header(headerName, secret);

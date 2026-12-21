@@ -15,6 +15,7 @@ import com.example.Billing.shared.enums.ClassificationTag;
 import com.example.Billing.shared.enums.MediaDomain;
 import com.example.Billing.shared.exception.UpstreamServiceException;
 import com.example.Billing.shared.util.PaginationUtils;
+import com.example.Billing.shared.util.PeriodLedgerFilter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -60,7 +61,7 @@ public class StorageExplorerServiceImpl implements IStorageExplorerService {
 
         for (StorageUsageLedgerDTO doc : allUserDocs) {
             long size = doc.sizeBytes() != null ? doc.sizeBytes() : 0L;
-            Instant uploadTimestamp = doc.startAt() != null ? doc.startAt() : doc.createdAt();
+            Instant uploadTimestamp = PeriodLedgerFilter.effectiveUploadAt(doc);
             if (isWithinRange(uploadTimestamp, periodStart, periodEnd)) {
                 uploadedMediaBytes += size;
                 uploadedMediaFiles++;
@@ -69,13 +70,13 @@ public class StorageExplorerServiceImpl implements IStorageExplorerService {
                 deletedMediaBytes += size;
                 deletedMediaFiles++;
             }
-            if (doc.isActive() && isWithinRange(uploadTimestamp, periodStart, periodEnd)) {
+            if (PeriodLedgerFilter.isActiveAsOfPeriodEnd(doc, periodStart, periodEnd)) {
                 activeDocsInPeriod.add(doc);
             }
         }
 
         StorageExplorerOverviewResponse.FolderTreeDTO folderTree =
-                buildFolderTree(userId, activeDocsInPeriod, deletedMediaBytes, deletedMediaFiles);
+                buildFolderTree(userId, activeDocsInPeriod, deletedMediaBytes, deletedMediaFiles, periodStart, periodEnd);
 
         return StorageExplorerOverviewResponse.builder()
                 .deletedMediaBytes(deletedMediaBytes)
@@ -148,7 +149,9 @@ public class StorageExplorerServiceImpl implements IStorageExplorerService {
             String userId,
             List<StorageUsageLedgerDTO> activeDocs,
             long deletedMediaBytes,
-            int deletedMediaFiles) {
+            int deletedMediaFiles,
+            Instant periodStart,
+            Instant periodEnd) {
 
         IEventCostAggregator.EventCatalog catalog = eventCostAggregator.buildEventCatalog(userId, activeDocs);
         Set<String> allCoverIds = catalog.allCoverIds();
@@ -180,7 +183,8 @@ public class StorageExplorerServiceImpl implements IStorageExplorerService {
             }
         }
 
-        List<StorageExplorerOverviewResponse.EventFolderNodeDTO> eventFolderNodes = buildEventFolderNodes(catalog);
+        List<StorageExplorerOverviewResponse.EventFolderNodeDTO> eventFolderNodes =
+                buildEventFolderNodes(catalog, periodStart, periodEnd);
 
         return StorageExplorerOverviewResponse.FolderTreeDTO.builder()
                 .allStorageBytes(allStorageBytes)
@@ -198,7 +202,9 @@ public class StorageExplorerServiceImpl implements IStorageExplorerService {
     }
 
     private List<StorageExplorerOverviewResponse.EventFolderNodeDTO> buildEventFolderNodes(
-            IEventCostAggregator.EventCatalog catalog) {
+            IEventCostAggregator.EventCatalog catalog,
+            Instant periodStart,
+            Instant periodEnd) {
 
         List<StorageExplorerOverviewResponse.EventFolderNodeDTO> nodes = new ArrayList<>();
         Set<String> processed = new HashSet<>();
@@ -206,6 +212,9 @@ public class StorageExplorerServiceImpl implements IStorageExplorerService {
         for (IEventCostAggregator.EventMetadata meta : catalog.eventsById().values()) {
             processed.add(meta.eventId());
             List<StorageUsageLedgerDTO> group = catalog.groupedEntries().getOrDefault(meta.eventId(), List.of());
+            if (group.isEmpty() && !PeriodLedgerFilter.isWithinPeriod(meta.createdAt(), periodStart, periodEnd)) {
+                continue;
+            }
             long totalBytes = group.stream().mapToLong(d -> d.sizeBytes() != null ? d.sizeBytes() : 0L).sum();
             nodes.add(explorerMapper.toEventFolderNodeDTO(
                     meta.eventId(), meta.title(), meta.visibility(), totalBytes, group.size()));
@@ -236,6 +245,8 @@ public class StorageExplorerServiceImpl implements IStorageExplorerService {
         String mediaId = doc.domainRefId() != null ? doc.domainRefId() : doc.id();
         String location = resolveOriginalLocation(doc);
         boolean canRestore = mediaRestoreOrchestrator.isWithinRestoreWindow(doc);
+        boolean canPermanentlyDelete = mediaRestoreOrchestrator.canPermanentlyDelete(doc);
+        boolean permanentlyDeleted = mediaRestoreOrchestrator.isPermanentlyDeleted(doc);
 
         UserIntegrationService.UserProfileDTO uploaderProfile =
                 userIntegrationService.resolveUser(doc.uploaderUserId(), doc.uploaderName(), requestProfiles);
@@ -244,7 +255,8 @@ public class StorageExplorerServiceImpl implements IStorageExplorerService {
                 : null;
 
         return explorerMapper.toExplorerMediaItemDTO(
-                doc, uploaderProfile, deleterProfile, mediaId, location, canRestore);
+                doc, uploaderProfile, deleterProfile, mediaId, location,
+                canRestore, canPermanentlyDelete, permanentlyDeleted);
     }
 
     private String resolveOriginalLocation(StorageUsageLedgerDTO doc) {
@@ -267,7 +279,7 @@ public class StorageExplorerServiceImpl implements IStorageExplorerService {
 
     private List<StorageUsageLedgerDTO> fetchUserLedger(String userId, Instant periodStart, Instant periodEnd) {
         try {
-            List<StorageUsageLedgerDTO> all = mediaServiceClient.getAllUserStorageLedger(userId, periodStart, periodEnd);
+            List<StorageUsageLedgerDTO> all = mediaServiceClient.getAllUserStorageLedger(userId, periodStart, periodEnd, true);
             return all != null ? all : Collections.emptyList();
         } catch (Exception e) {
             log.error("Failed to fetch storage ledger from MediaService for user {}: {}", userId, e.getMessage(), e);

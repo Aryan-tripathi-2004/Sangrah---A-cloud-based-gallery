@@ -3,7 +3,6 @@ package com.example.Event.application.service.impl;
 import com.example.Event.api.dto.request.EventMediaRestoreRequest;
 import com.example.Event.api.dto.response.EventInternalDTO;
 import com.example.Event.api.dto.response.EventInternalDetailResponse;
-import com.example.Event.application.service.interfaces.IEventInternalService;
 import com.example.Event.infrastructure.client.MediaServiceClient;
 import com.example.Event.infrastructure.client.dto.MediaServiceResponse;
 import com.example.Event.infrastructure.mapper.EventInternalMapper;
@@ -13,26 +12,43 @@ import com.example.Event.infrastructure.persistence.repository.EventMediaApprova
 import com.example.Event.infrastructure.persistence.repository.EventRepository;
 import com.example.Event.shared.enums.ApprovalStatus;
 import com.example.Event.shared.enums.EventVisibility;
+import com.example.Event.application.service.interfaces.IEventInternalService;
 import com.example.Event.shared.exception.DomainValidationException;
 import com.example.Event.shared.exception.ResourceNotFoundException;
+import com.example.Event.shared.util.PaginationPolicy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class EventInternalServiceImpl implements IEventInternalService {
 
+    private static final int DEFAULT_USER_EVENTS_PAGE_SIZE = 50;
+    private static final int MAX_MEDIA_EVENT_LOOKUP_BATCH = 500;
+    private static final Sort USER_EVENTS_SORT =
+            Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("_id"));
+
     private final EventRepository eventRepository;
     private final EventMediaApprovalRepository approvalRepository;
     private final EventInternalMapper mapper;
     private final MediaServiceClient mediaServiceClient;
+    private final PaginationPolicy paginationPolicy;
 
     @Override
     public EventInternalDTO getEventById(String eventId) {
@@ -49,10 +65,68 @@ public class EventInternalServiceImpl implements IEventInternalService {
     }
 
     @Override
-    public List<EventInternalDetailResponse> getUserEventsInternal(String userId) {
-        return eventRepository.findByOwnerUserId(userId).stream()
-                .map(this::toDetailResponse)
+    public Page<EventInternalDetailResponse> getUserEventsInternal(String userId, Integer page, Integer size) {
+        Pageable pageable = paginationPolicy.resolve(page, size, DEFAULT_USER_EVENTS_PAGE_SIZE, USER_EVENTS_SORT);
+        Page<EventDocument> eventPage = eventRepository.findByOwnerUserId(userId, pageable);
+        List<String> eventIds = eventPage.getContent().stream()
+                .map(EventDocument::getId)
+                .filter(Objects::nonNull)
                 .toList();
+        Map<String, Long> mediaCountsByEvent = new HashMap<>();
+        if (!eventIds.isEmpty()) {
+            List<EventMediaApprovalRepository.EventMediaTypeCountProjection> breakdown =
+                    approvalRepository.countActiveMediaBreakdownByEventIds(eventIds, ApprovalStatus.APPROVED);
+            if (breakdown != null) {
+                for (EventMediaApprovalRepository.EventMediaTypeCountProjection row : breakdown) {
+                    if (row.eventId() != null) {
+                        mediaCountsByEvent.merge(row.eventId(), row.count(), Long::sum);
+                    }
+                }
+            }
+        }
+        return eventPage.map(e -> EventInternalDetailResponse.builder()
+                .id(e.getId())
+                .title(e.getTitle() != null ? e.getTitle() : "Untitled Event")
+                .coverImageId(e.getCoverImageId())
+                .visibility(e.getVisibility() != null ? e.getVisibility().name() : "PUBLIC")
+                .status(e.getStatus() != null ? e.getStatus().name() : "ACTIVE")
+                .createdAt(e.getCreatedAt())
+                .deletedAt(e.getDeletedAt())
+                .mediaCount(mediaCountsByEvent.getOrDefault(e.getId(), 0L))
+                .mediaIds(List.of())
+                .build());
+    }
+
+    @Override
+    public Map<String, String> resolveEventIdsByMediaIds(Collection<String> mediaIds) {
+        if (mediaIds == null || mediaIds.isEmpty()) {
+            return Map.of();
+        }
+        Set<String> normalized = new LinkedHashSet<>();
+        for (String mediaId : mediaIds) {
+            if (mediaId != null && !mediaId.isBlank()) {
+                normalized.add(mediaId.trim());
+            }
+        }
+        if (normalized.isEmpty()) {
+            return Map.of();
+        }
+        if (normalized.size() > MAX_MEDIA_EVENT_LOOKUP_BATCH) {
+            throw new DomainValidationException(
+                    "mediaIds batch size " + normalized.size() + " exceeds maximum " + MAX_MEDIA_EVENT_LOOKUP_BATCH);
+        }
+        List<EventMediaApprovalRepository.MediaEventLinkProjection> links =
+                approvalRepository.findActiveEventLinksByMediaIds(normalized, ApprovalStatus.APPROVED);
+        if (links == null || links.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> result = new LinkedHashMap<>();
+        for (EventMediaApprovalRepository.MediaEventLinkProjection link : links) {
+            if (link.mediaId() != null && link.eventId() != null && !link.eventId().isBlank()) {
+                result.putIfAbsent(link.mediaId(), link.eventId());
+            }
+        }
+        return result;
     }
 
     @Override
@@ -200,6 +274,9 @@ public class EventInternalServiceImpl implements IEventInternalService {
                 .coverImageId(e.getCoverImageId())
                 .visibility(e.getVisibility() != null ? e.getVisibility().name() : "PUBLIC")
                 .status(e.getStatus() != null ? e.getStatus().name() : "ACTIVE")
+                .createdAt(e.getCreatedAt())
+                .deletedAt(e.getDeletedAt())
+                .mediaCount(mediaIds.size())
                 .mediaIds(mediaIds)
                 .build();
     }

@@ -1,5 +1,8 @@
 package com.example.Event.application.service.impl;
 
+import com.example.Event.api.dto.request.EventChunkUploadInitRequest;
+import com.example.Event.api.dto.response.BulkEventMediaDeleteResponse;
+import com.example.Event.api.dto.response.EventChunkUploadSessionResponse;
 import com.example.Event.api.dto.response.EventMediaCollectionResponse;
 import com.example.Event.api.dto.response.EventMediaDetailResponse;
 import com.example.Event.api.dto.response.EventMediaFileResponse;
@@ -12,8 +15,12 @@ import com.example.Event.application.service.interfaces.IEventCollaboratorServic
 import com.example.Event.application.service.interfaces.IEventMediaLifecycleService;
 import com.example.Event.application.service.interfaces.IEventMediaQueryService;
 import com.example.Event.application.service.interfaces.IEventModerationService;
+import com.example.Event.application.service.upload.MediaUploadPermissionResolver;
+import com.example.Event.application.service.upload.UploadContext;
 import com.example.Event.infrastructure.client.MediaServiceClient;
+import com.example.Event.infrastructure.client.MediaStreamProxyClient;
 import com.example.Event.infrastructure.client.UserIntegrationService;
+import com.example.Event.infrastructure.client.dto.InternalChunkUploadInitRequest;
 import com.example.Event.infrastructure.client.dto.MediaServiceResponse;
 import com.example.Event.infrastructure.mapper.EventMediaMapper;
 import com.example.Event.infrastructure.persistence.document.EventActivityLogDocument;
@@ -28,6 +35,7 @@ import com.example.Event.shared.enums.MediaDomain;
 import com.example.Event.shared.exception.DomainValidationException;
 import com.example.Event.shared.exception.ForbiddenOperationException;
 import com.example.Event.shared.exception.ResourceNotFoundException;
+import com.example.Event.shared.util.PurgeWindowGuard;
 import feign.FeignException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -42,17 +50,23 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
-/**
- * Coordinates Event media writes, streaming with HTTP 206 byte ranges, and soft-deletion,
- * delegating collection queries and metadata enrichment to {@link IEventMediaQueryService}.
- */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -71,9 +85,13 @@ public class EventMediaLifecycleServiceImpl implements IEventMediaLifecycleServi
     private final UserIntegrationService userIntegrationService;
     private final EventMediaMapper mediaMapper;
     private final IEventActivityLogService activityLogService;
+    private final MediaStreamProxyClient mediaStreamProxyClient;
+    private final PurgeWindowGuard purgeWindowGuard;
+    private final MediaUploadPermissionResolver permissionResolver;
 
-    @Override
-    public EventMediaFileResponse getMediaFile(String eventId, String mediaId, String userId) {
+    private record AuthorizedEventMedia(EventDocument event, EventMediaApprovalDocument approval) {}
+
+    private AuthorizedEventMedia authorizeEventMediaRead(String eventId, String mediaId, String userId) {
         EventDocument event = mediaSupport.requireEvent(eventId);
         requireMediaReadAccess(event, userId);
 
@@ -96,16 +114,22 @@ public class EventMediaLifecycleServiceImpl implements IEventMediaLifecycleServi
                 throw new ForbiddenOperationException("Media is pending approval and you don't have permission to view it");
             }
         }
+        return new AuthorizedEventMedia(event, approval);
+    }
+
+    @Override
+    public EventMediaFileResponse getMediaFile(String eventId, String mediaId, String userId) {
+        AuthorizedEventMedia auth = authorizeEventMediaRead(eventId, mediaId, userId);
 
         byte[] fileBytes;
         try {
-            fileBytes = mediaServiceClient.getMediaFile(mediaId, event.getOwnerUserId());
+            fileBytes = mediaServiceClient.getMediaFile(mediaId, auth.event().getOwnerUserId());
         } catch (FeignException.NotFound ex) {
             log.warn("Media {} not found or permanently deleted in MediaService: {}", mediaId, ex.getMessage());
-            approvalRepository.delete(approval);
+            approvalRepository.delete(auth.approval());
             throw new ResourceNotFoundException("Media not found or permanently deleted: " + mediaId);
         }
-        return mediaMapper.toFileResponse(fileBytes, resolveContentType(mediaId, approval.getFileName()));
+        return mediaMapper.toFileResponse(fileBytes, resolveContentType(mediaId, auth.approval().getFileName()));
     }
 
     @Override
@@ -115,46 +139,15 @@ public class EventMediaLifecycleServiceImpl implements IEventMediaLifecycleServi
             return ResponseEntity.ok(mediaQueryService.getAuthorizedMediaDetails(eventId, mediaId, userId));
         }
 
-        EventMediaFileResponse fileResponse = getMediaFile(eventId, mediaId, userId);
-        Resource resource = fileResponse.content();
-        ContentDisposition disposition = ContentDisposition.inline()
-                .filename("event_media_" + mediaId, StandardCharsets.UTF_8)
-                .build();
-
-        long contentLength = resolveContentLength(resource);
-        if (rangeHeader != null && !rangeHeader.isBlank() && contentLength > 0) {
-            try {
-                List<HttpRange> ranges = HttpRange.parseRanges(rangeHeader);
-                if (!ranges.isEmpty()) {
-                    HttpRange range = ranges.get(0);
-                    long start = range.getRangeStart(contentLength);
-                    long end = range.getRangeEnd(contentLength);
-                    if (start >= contentLength || start > end) {
-                        return ResponseEntity.status(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
-                                .header(HttpHeaders.CONTENT_RANGE, "bytes */" + contentLength)
-                                .build();
-                    }
-                    long length = Math.min(MAX_CHUNK_BYTES, end - start + 1);
-                    return ResponseEntity.status(HttpStatus.PARTIAL_CONTENT)
-                            .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
-                            .header(HttpHeaders.ACCEPT_RANGES, "bytes")
-                            .header("X-Content-Type-Options", "nosniff")
-                            .contentType(fileResponse.contentType())
-                            .body(new ResourceRegion(resource, start, length));
-                }
-            } catch (IllegalArgumentException ex) {
-                return ResponseEntity.status(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
-                        .header(HttpHeaders.CONTENT_RANGE, "bytes */" + contentLength)
-                        .build();
-            }
+        AuthorizedEventMedia auth = authorizeEventMediaRead(eventId, mediaId, userId);
+        try {
+            return mediaStreamProxyClient.streamFromMediaService(
+                    mediaId, auth.event().getOwnerUserId(), rangeHeader, true);
+        } catch (ResourceNotFoundException ex) {
+            log.warn("Media {} not found or permanently deleted in MediaService: {}", mediaId, ex.getMessage());
+            approvalRepository.delete(auth.approval());
+            throw ex;
         }
-
-        return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
-                .header(HttpHeaders.ACCEPT_RANGES, "bytes")
-                .header("X-Content-Type-Options", "nosniff")
-                .contentType(fileResponse.contentType())
-                .body(resource);
     }
 
     @Override
@@ -164,22 +157,66 @@ public class EventMediaLifecycleServiceImpl implements IEventMediaLifecycleServi
         }
 
         EventDocument event = mediaSupport.requireEvent(eventId);
-        ApprovalStatus approvalStatus = determineModerationStatus(event, userId, userEmail);
-
+        ApprovalStatus approvalStatus = determineModerationStatus(event, userId);
         String storageOwnerUserId = event.getOwnerUserId();
-        String uploaderRole = mediaSupport.isOwner(event, userId)
-                ? "OWNER"
-                : (mediaSupport.isDocumentCollaborator(event, userId) ? "COLLABORATOR" : "GUEST");
+        String uploaderRole = mediaSupport.resolveActorRole(event, userId);
+
         MediaServiceResponse mediaResponse = mediaServiceClient.uploadMedia(
                 file, MediaDomain.EVENTS, eventId, event.getTitle(), userId, userEmail, uploaderRole, storageOwnerUserId);
         String mediaId = extractMediaId(mediaResponse);
-        boolean isPending = ApprovalStatus.PENDING == approvalStatus;
+        return registerUploadedMedia(
+                event, mediaId, file.getOriginalFilename(), file.getContentType(), file.getSize(),
+                userId, uploaderRole, approvalStatus);
+    }
 
+    @Override
+    public EventChunkUploadSessionResponse initChunkUpload(
+            String eventId, EventChunkUploadInitRequest request, String userId, String userEmail) {
+        EventDocument event = mediaSupport.requireEvent(eventId);
+        determineModerationStatus(event, userId);
+        String uploaderRole = mediaSupport.resolveActorRole(event, userId);
+        String uploaderName = userIntegrationService.getUserDisplayName(userId);
+
+        InternalChunkUploadInitRequest payload = new InternalChunkUploadInitRequest(
+                event.getOwnerUserId(),
+                "EVENTS",
+                eventId,
+                event.getTitle(),
+                "EVENT_MEDIA",
+                request.originalFileName(),
+                request.declaredMimeType() != null ? request.declaredMimeType() : "",
+                request.declaredSizeBytes(),
+                userId,
+                uploaderName,
+                uploaderRole
+        );
+        return mediaServiceClient.initChunkUpload(payload);
+    }
+
+    @Override
+    public EventMediaUploadResponse completeChunkUpload(
+            String eventId, String sessionId, String userId, String userEmail) {
+        EventDocument event = mediaSupport.requireEvent(eventId);
+        ApprovalStatus approvalStatus = determineModerationStatus(event, userId);
+        String uploaderRole = mediaSupport.resolveActorRole(event, userId);
+
+        MediaServiceResponse mediaResponse = mediaServiceClient.completeChunkUpload(sessionId, event.getOwnerUserId());
+        String mediaId = extractMediaId(mediaResponse);
+        long sizeBytes = mediaResponse.sizeBytes() != null ? mediaResponse.sizeBytes() : 0L;
+        return registerUploadedMedia(
+                event, mediaId, mediaResponse.resolvedTitle(), mediaResponse.mimeType(), sizeBytes,
+                userId, uploaderRole, approvalStatus);
+    }
+
+    private EventMediaUploadResponse registerUploadedMedia(
+            EventDocument event, String mediaId, String originalFilename, String contentType,
+            long sizeBytes, String userId, String uploaderRole, ApprovalStatus approvalStatus) {
+        String eventId = event.getId();
+        boolean isPending = ApprovalStatus.PENDING == approvalStatus;
         try {
-            String originalFilename = file.getOriginalFilename();
-            String contentType = file.getContentType();
             String detectedMediaType = mediaSupport.detectIsVideo(null, contentType, originalFilename) ? "VIDEO" : "IMAGE";
-            moderationService.createMedia(eventId, mediaId, userId, isPending, originalFilename, contentType, detectedMediaType);
+            moderationService.createMedia(
+                    eventId, mediaId, userId, isPending, originalFilename, contentType, detectedMediaType, sizeBytes);
 
             activityLogService.logActivity(EventActivityLogDocument.builder()
                     .eventId(eventId)
@@ -193,12 +230,12 @@ public class EventMediaLifecycleServiceImpl implements IEventMediaLifecycleServi
                     .mediaId(mediaId)
                     .fileName(originalFilename)
                     .mediaType(detectedMediaType)
-                    .sizeBytes(file.getSize())
-                    .signedSizeDeltaBytes(file.getSize())
+                    .sizeBytes(sizeBytes)
+                    .signedSizeDeltaBytes(sizeBytes)
                     .timestamp(Instant.now())
                     .build());
         } catch (Exception ex) {
-            compensateOrphanedUpload(eventId, mediaId, userId, storageOwnerUserId, ex);
+            compensateOrphanedUpload(eventId, mediaId, userId, event.getOwnerUserId(), ex);
             throw ex;
         }
 
@@ -242,50 +279,167 @@ public class EventMediaLifecycleServiceImpl implements IEventMediaLifecycleServi
 
     @Override
     public MessageResponse deleteMedia(String eventId, String mediaId, String userId) {
-        EventDocument event = mediaSupport.requireEvent(eventId);
-        List<EventMediaApprovalDocument> approvals =
-                approvalRepository.findByEventIdAndMediaIdAndDeletedAtIsNullOrderByStatusAsc(eventId, mediaId);
-        if (approvals.isEmpty()) {
-            throw new ResourceNotFoundException("Media not found in event: " + mediaId);
+        BulkEventMediaDeleteResponse result = bulkDeleteMedia(eventId, List.of(mediaId), userId);
+        return mediaMapper.toMessageResponse(result.deletedCount() > 0 ? "Media deleted successfully" : result.message());
+    }
+
+    @Override
+    public BulkEventMediaDeleteResponse bulkDeleteMedia(String eventId, List<String> rawMediaIds, String userId) {
+        if (userId == null || userId.isBlank()) {
+            throw new ForbiddenOperationException("Authenticated user identity is required to delete event media");
         }
-        EventMediaApprovalDocument approval = approvals.get(0);
+        List<String> uniqueMediaIds = normalizeDistinctMediaIds(rawMediaIds);
+        EventDocument event = mediaSupport.requireEvent(eventId);
+        purgeWindowGuard.assertNotInNightlyPurgeWindow("Deleting event media");
 
         boolean isEventOwner = mediaSupport.isOwner(event, userId);
-        boolean isUploader = userId != null && userId.equals(approval.getUploaderUserId());
-        boolean hasDeletePermission = userId != null && collaboratorService.hasPermission(eventId, userId, "canDeleteMedia");
+        boolean hasDeletePermission = collaboratorService.hasPermission(eventId, userId, "canDeleteMedia");
 
-        if (!isEventOwner && !isUploader && !hasDeletePermission) {
-            throw new ForbiddenOperationException("You do not have permission to delete media from this event");
+        List<EventMediaApprovalDocument> approvalsToDelete = new ArrayList<>();
+        List<EventMediaApprovalDocument> primaryApprovals = new ArrayList<>();
+
+        // Fail closed before any mutation: every selected media item must exist and be authorized for this user.
+        for (String mediaId : uniqueMediaIds) {
+            List<EventMediaApprovalDocument> approvals =
+                    approvalRepository.findByEventIdAndMediaIdAndDeletedAtIsNullOrderByStatusAsc(eventId, mediaId);
+            if (approvals.isEmpty()) {
+                throw new ResourceNotFoundException("Media not found in event: " + mediaId);
+            }
+            EventMediaApprovalDocument primary = approvals.get(0);
+            boolean isUploader = userId.equals(primary.getUploaderUserId());
+            if (!isEventOwner && !isUploader && !hasDeletePermission) {
+                throw new ForbiddenOperationException("You do not have permission to delete one or more selected media items");
+            }
+            approvalsToDelete.addAll(approvals);
+            primaryApprovals.add(primary);
         }
 
         String actorDisplayName = userIntegrationService.getUserDisplayName(userId);
         try {
-            mediaServiceClient.deleteMedia(mediaId, event.getOwnerUserId(), actorDisplayName);
+            if (uniqueMediaIds.size() == 1) {
+                mediaServiceClient.deleteMedia(uniqueMediaIds.get(0), event.getOwnerUserId(), actorDisplayName);
+            } else {
+                mediaServiceClient.deleteMediaBulk(uniqueMediaIds, event.getOwnerUserId());
+            }
         } catch (FeignException.NotFound ex) {
-            log.warn("Media {} already removed in MediaService: {}", mediaId, ex.getMessage());
+            log.warn("One or more event media items already removed in MediaService ({}): {}", uniqueMediaIds.size(), ex.getMessage());
         }
 
         Instant now = Instant.now();
-        for (EventMediaApprovalDocument doc : approvals) {
+        for (EventMediaApprovalDocument doc : approvalsToDelete) {
             doc.setDeletedAt(now);
             doc.setUpdatedAt(now);
         }
-        approvalRepository.saveAll(approvals);
+        approvalRepository.saveAll(approvalsToDelete);
 
-        activityLogService.logActivity(EventActivityLogDocument.builder()
-                .eventId(eventId)
-                .eventTitle(event.getTitle())
-                .ownerUserId(event.getOwnerUserId())
-                .actorUserId(userId)
-                .actorName(actorDisplayName)
-                .actorRole(isEventOwner ? "OWNER" : (hasDeletePermission ? "COLLABORATOR" : "GUEST"))
-                .actionType("MEDIA_DELETED")
-                .details("Media deleted from event")
-                .mediaId(mediaId)
-                .timestamp(now)
-                .build());
+        String actorRole = isEventOwner ? "OWNER" : (hasDeletePermission ? "COLLABORATOR" : "GUEST");
+        for (EventMediaApprovalDocument deletedItem : primaryApprovals) {
+            long bytes = deletedItem.getSizeBytes() != null ? Math.max(0L, deletedItem.getSizeBytes()) : 0L;
+            String fileName = deletedItem.getFileName();
+            activityLogService.logActivity(EventActivityLogDocument.builder()
+                    .eventId(eventId)
+                    .eventTitle(event.getTitle())
+                    .ownerUserId(event.getOwnerUserId())
+                    .actorUserId(userId)
+                    .actorName(actorDisplayName)
+                    .actorRole(actorRole)
+                    .actionType("MEDIA_DELETED")
+                    .details(fileName != null && !fileName.isBlank()
+                            ? "Deleted " + fileName + " from event"
+                            : "Media deleted from event")
+                    .mediaId(deletedItem.getMediaId())
+                    .fileName(fileName)
+                    .mediaType(deletedItem.getMediaType())
+                    .sizeBytes(bytes)
+                    .signedSizeDeltaBytes(bytes > 0L ? -bytes : null)
+                    .timestamp(now)
+                    .build());
+        }
 
-        return mediaMapper.toMessageResponse("Media deleted successfully");
+        String summary = uniqueMediaIds.size() == 1
+                ? "Media deleted successfully"
+                : uniqueMediaIds.size() + " media item(s) deleted successfully";
+        return new BulkEventMediaDeleteResponse(uniqueMediaIds.size(), uniqueMediaIds, summary);
+    }
+
+    @Override
+    public ResponseEntity<StreamingResponseBody> bulkDownloadZip(String eventId, List<String> rawMediaIds, String userId) {
+        List<String> uniqueMediaIds = normalizeDistinctMediaIds(rawMediaIds);
+        List<AuthorizedEventMedia> authorizedItems = new ArrayList<>(uniqueMediaIds.size());
+        for (String mediaId : uniqueMediaIds) {
+            authorizedItems.add(authorizeEventMediaRead(eventId, mediaId, userId));
+        }
+
+        StreamingResponseBody zipBody = outputStream -> {
+            Set<String> usedNames = new HashSet<>();
+            try (ZipOutputStream zos = new ZipOutputStream(outputStream)) {
+                for (AuthorizedEventMedia item : authorizedItems) {
+                    String safeName = deduplicateEntryName(
+                            sanitizeFileName(item.approval().getFileName(), item.approval().getMediaId()),
+                            usedNames);
+                    zos.putNextEntry(new ZipEntry(safeName));
+                    try (InputStream mediaStream = mediaStreamProxyClient.openStreamForZip(
+                            item.approval().getMediaId(), item.event().getOwnerUserId())) {
+                        mediaStream.transferTo(zos);
+                    }
+                    zos.closeEntry();
+                }
+                zos.finish();
+            }
+        };
+
+        ContentDisposition disposition = ContentDisposition.attachment()
+                .filename("sangrah-event-selection.zip", StandardCharsets.UTF_8)
+                .build();
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .header(HttpHeaders.CONTENT_TYPE, "application/zip")
+                .body(zipBody);
+    }
+
+    private List<String> normalizeDistinctMediaIds(List<String> rawMediaIds) {
+        if (rawMediaIds == null || rawMediaIds.isEmpty()) {
+            throw new DomainValidationException("At least one mediaId is required");
+        }
+        Set<String> unique = new LinkedHashSet<>();
+        for (String raw : rawMediaIds) {
+            if (raw != null && !raw.isBlank()) {
+                unique.add(raw.trim());
+            }
+        }
+        if (unique.isEmpty()) {
+            throw new DomainValidationException("At least one valid mediaId is required");
+        }
+        if (unique.size() > 100) {
+            throw new DomainValidationException("Cannot process more than 100 media items per request");
+        }
+        return List.copyOf(unique);
+    }
+
+    private String sanitizeFileName(String rawName, String fallbackId) {
+        String candidate = (rawName == null || rawName.isBlank())
+                ? (fallbackId != null && !fallbackId.isBlank() ? fallbackId : "media_file")
+                : rawName;
+        String normalized = candidate.replace('\\', '/');
+        String base = normalized.substring(normalized.lastIndexOf('/') + 1)
+                .replaceAll("[\\r\\n\\t\\p{Cntrl}\"]", "")
+                .trim();
+        return base.isBlank() ? "media_file" : base;
+    }
+
+    private String deduplicateEntryName(String baseName, Set<String> usedNames) {
+        if (usedNames.add(baseName)) {
+            return baseName;
+        }
+        int dotIdx = baseName.lastIndexOf('.');
+        String stem = dotIdx > 0 ? baseName.substring(0, dotIdx) : baseName;
+        String ext = dotIdx > 0 ? baseName.substring(dotIdx) : "";
+        int seq = 1;
+        String candidate;
+        do {
+            candidate = stem + "_" + seq++ + ext;
+        } while (!usedNames.add(candidate));
+        return candidate;
     }
 
     private void compensateOrphanedUpload(String eventId, String mediaId, String userId, String ownerId, Exception cause) {
@@ -307,34 +461,28 @@ public class EventMediaLifecycleServiceImpl implements IEventMediaLifecycleServi
         }
     }
 
-    private ApprovalStatus determineModerationStatus(EventDocument event, String userId, String userEmail) {
-        if (mediaSupport.isOwner(event, userId)) {
-            return ApprovalStatus.APPROVED;
+    private ApprovalStatus determineModerationStatus(EventDocument event, String userId) {
+        if (userId == null || userId.isBlank()) {
+            throw new ForbiddenOperationException("Upload forbidden: Authenticated user identity is required to upload media.");
         }
+        boolean owner = mediaSupport.isOwner(event, userId);
+        EventDocument.EventCollaborator collaborator = owner ? null : mediaSupport.getCollaboratorIfExists(event, userId);
+        if (!owner && collaborator == null) {
+            enforceVisibilityAccess(event, userId);
+        }
+        return permissionResolver.resolve(new UploadContext(event, userId, collaborator));
+    }
+
+    private void enforceVisibilityAccess(EventDocument event, String userId) {
         EventVisibility visibility = event.getVisibility() != null ? event.getVisibility() : EventVisibility.PRIVATE;
-        EventDocument.EventCollaborator collaborator = mediaSupport.getCollaboratorIfExists(event, userId, userEmail);
-
-        if (collaborator == null) {
-            if (EventVisibility.PRIVATE == visibility) {
-                throw new ForbiddenOperationException("Upload forbidden: Only event owner and collaborators can upload to private events.");
-            }
-            if (EventVisibility.PROTECTED == visibility && (userId == null || !accessService.isUserApproved(event.getId(), userId))) {
-                throw new ForbiddenOperationException("Upload forbidden: You must request access to upload media to this protected event.");
-            }
+        if (EventVisibility.PRIVATE == visibility) {
+            throw new ForbiddenOperationException(
+                    "Upload forbidden: Only event owner and collaborators can upload to private events.");
         }
-
-        if (event.isModerationEnabled()) {
-            if (collaborator != null) {
-                if (Boolean.TRUE.equals(collaborator.getCanDirectUpload())) return ApprovalStatus.APPROVED;
-                if (Boolean.TRUE.equals(collaborator.getCanUploadMedia())) return ApprovalStatus.PENDING;
-                throw new ForbiddenOperationException("Upload forbidden: Your collaborator permissions do not allow uploads to this event.");
-            }
-            throw new ForbiddenOperationException("Upload forbidden: Moderation is enabled for this event. General uploads are blocked.");
+        if (EventVisibility.PROTECTED == visibility && !accessService.isUserApproved(event.getId(), userId)) {
+            throw new ForbiddenOperationException(
+                    "Upload forbidden: You must request access to upload media to this protected event.");
         }
-
-        return (collaborator != null && Boolean.TRUE.equals(collaborator.getCanDirectUpload()))
-                ? ApprovalStatus.APPROVED
-                : ApprovalStatus.PENDING;
     }
 
     private void requireMediaReadAccess(EventDocument event, String userId) {

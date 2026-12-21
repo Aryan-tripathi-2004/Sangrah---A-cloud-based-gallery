@@ -1,188 +1,386 @@
-<app-layout>
-  <div class="space-y-8">
-    <!-- Header -->
-    <div class="flex items-center justify-between">
-      <div>
-        <h1 class="text-4xl font-bold mb-2">Events</h1>
-        <p class="text-slate-400">Discover and join events happening around you</p>
+<app-layout [fullBleed]="true">
+  <div class="flex min-h-[calc(100vh-4rem)] w-full bg-[#f8fafc] text-slate-900 relative">
+    <!-- Mobile Drawer Backdrop -->
+    @if (mobileSidebarOpen()) {
+      <div
+        (click)="mobileSidebarOpen.set(false)"
+        aria-hidden="true"
+        class="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-[1px] lg:hidden">
       </div>
-      <a routerLink="/event/create"
-        class="px-6 py-3 bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 rounded-lg font-semibold transition">
-        Create Event
-      </a>
-    </div>
+    }
 
-    <!-- Filters -->
-    <div class="flex gap-4 flex-wrap">
-      <button (click)="selectFilter('all')"
-        [ngClass]="{'bg-blue-600 text-white': selectedFilter() === 'all', 'bg-slate-700 hover:bg-slate-600 text-slate-300': selectedFilter() !== 'all'}"
-        class="px-4 py-2 rounded-lg font-medium transition">
-        All Events
-      </button>
-      <button (click)="selectFilter('public')"
-        [ngClass]="{'bg-blue-600 text-white': selectedFilter() === 'public', 'bg-slate-700 hover:bg-slate-600 text-slate-300': selectedFilter() !== 'public'}"
-        class="px-4 py-2 rounded-lg font-medium transition">
-        Public
-      </button>
-      <button (click)="selectFilter('protected')"
-        [ngClass]="{'bg-blue-600 text-white': selectedFilter() === 'protected', 'bg-slate-700 hover:bg-slate-600 text-slate-300': selectedFilter() !== 'protected'}"
-        class="px-4 py-2 rounded-lg font-medium transition">
-        Protected
-      </button>
-      <button (click)="selectFilter('private')"
-        [ngClass]="{'bg-blue-600 text-white': selectedFilter() === 'private', 'bg-slate-700 hover:bg-slate-600 text-slate-300': selectedFilter() !== 'private'}"
-        class="px-4 py-2 rounded-lg font-medium transition">
-        Private
-      </button>
-      <button (click)="selectFilter('myEvents')"
-        [ngClass]="{'bg-blue-600 text-white': selectedFilter() === 'myEvents', 'bg-slate-700 hover:bg-slate-600 text-slate-300': selectedFilter() !== 'myEvents'}"
-        class="px-4 py-2 rounded-lg font-medium transition">
-        My Events
-      </button>
-    </div>
-
-    <!-- Events Grid -->
-    @if (!isLoading() && events().length > 0) {
-      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        @for (event of events(); track event.id) {
-          <div
-            class="group rounded-xl bg-slate-800/30 border border-slate-700/50 hover:border-slate-600 overflow-hidden transition">
-            <!-- Event Banner -->
-            <div class="h-40 bg-gradient-to-br from-blue-600/20 to-purple-600/20 relative overflow-hidden">
-              <!-- Cover Image -->
-              @if (event.coverImageId) {
-                <img [src]="getCoverImageUrl(event.coverImageId)" alt="Event cover image"
-                  class="w-full h-full object-cover" />
-              }
-              <!-- Placeholder -->
-              @if (!event.coverImageId) {
-                <div
-                  class="absolute inset-0 flex items-center justify-center text-5xl opacity-30 group-hover:scale-110 transition transform">
-                  🎉
-                </div>
-              }
-            </div>
-            <!-- Event Info -->
-            <div class="p-6">
-              <h3 class="font-bold text-xl mb-2 group-hover:text-blue-400 transition">{{ event.title }}</h3>
-              <p class="text-sm text-slate-400 mb-4 line-clamp-2">{{ event.description }}</p>
-              <!-- Meta Info -->
-              <div class="space-y-2 mb-4 text-sm text-slate-400">
-                <div class="flex items-center gap-2">
-                  <span>📅</span>
-                  <span>{{ event.eventDate | date:'MMM d, y' }}</span>
-                </div>
-                <div class="flex items-center gap-2">
-                  @if (event.visibility === 'PUBLIC') {
-                    <span>🌐</span>
-                  }
-                  @if (event.visibility === 'PROTECTED') {
-                    <span>🔒</span>
-                  }
-                  @if (event.visibility === 'PRIVATE') {
-                    <span>🔐</span>
-                  }
-                  <span>{{ event.visibility }}</span>
-                </div>
-              </div>
-              <!-- Action Button -->
-              <div class="mt-4">
-                <!-- Protected Event - Owner -->
-                @if (event.visibility === 'PROTECTED' && event.accessStatus === 'owner') {
-                  <button
-                    (click)="viewEventOrRequest(event)"
-                    class="block w-full text-center px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg font-semibold transition">
-                    View Event
-                  </button>
-                }
-                <!-- Protected Event - No Access or Loading -->
-                @if (event.visibility === 'PROTECTED' && (event.accessStatus === 'none' || event.accessStatus === 'loading')) {
-                  <button
-                    (click)="viewEventOrRequest(event)"
-                    class="block w-full text-center px-4 py-2 bg-orange-600 hover:bg-orange-700 rounded-lg font-semibold transition">
-                    {{ event.accessStatus === 'loading' ? '⏳ Loading...' : '🔓 Request Access' }}
-                  </button>
-                }
-                <!-- Protected Event - Pending -->
-                @if (event.visibility === 'PROTECTED' && event.accessStatus === 'pending') {
-                  <button
-                    class="block w-full text-center px-4 py-2 bg-yellow-600 cursor-not-allowed rounded-lg font-semibold transition" disabled>
-                    ⏳ Request Pending
-                  </button>
-                }
-                <!-- Protected Event - Approved -->
-                @if (event.visibility === 'PROTECTED' && (event.accessStatus === 'approved' || event.accessStatus === 'collaborator')) {
-                  <button
-                    (click)="viewEventOrRequest(event)"
-                    class="block w-full text-center px-4 py-2 bg-green-600 hover:bg-green-700 rounded-lg font-semibold transition">
-                    ✅ View Event
-                  </button>
-                }
-                <!-- Protected Event - Re-request states -->
-                @if (event.visibility === 'PROTECTED' && (event.accessStatus === 'expired' || event.accessStatus === 'revoked' || event.accessStatus === 'rejected')) {
-                  <button
-                    (click)="viewEventOrRequest(event)"
-                    class="block w-full text-center px-4 py-2 bg-orange-600 hover:bg-orange-700 rounded-lg font-semibold transition">
-                    🔓 Request Access
-                  </button>
-                }
-                <!-- Public/Private Events -->
-                @if (event.visibility !== 'PROTECTED') {
-                  <button
-                    (click)="viewEventOrRequest(event)"
-                    class="block w-full text-center px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg font-semibold transition">
-                    View Event
-                  </button>
-                }
-              </div>
-            </div>
-          </div>
-        }
-      </div>
-
-      <!-- Pagination / Load More -->
-      @if (hasMore()) {
-        <div class="text-center pt-8 pb-4">
+    <!-- Left Sidebar matching Billing flush rail -->
+    <aside
+      [class.translate-x-0]="mobileSidebarOpen()"
+      [class.-translate-x-full]="!mobileSidebarOpen()"
+      class="fixed inset-y-0 left-0 z-50 w-64 shrink-0 bg-white border-r border-slate-200 flex flex-col justify-between gap-4 p-4 select-none overflow-y-auto transition-transform duration-200 lg:static lg:translate-x-0 lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] lg:min-h-[calc(100vh-4rem)]">
+      <div class="space-y-1">
+        <div class="flex items-center justify-between px-3 pb-2">
+          <h2 class="text-base font-bold text-slate-900">Events</h2>
           <button
             type="button"
-            (click)="loadMore()"
-            [disabled]="isLoadingMore()"
-            class="px-6 py-3 bg-slate-800 hover:bg-slate-700 text-blue-400 hover:text-blue-300 rounded-xl font-semibold transition border border-slate-700 disabled:opacity-50"
-          >
-            @if (isLoadingMore()) {
-              <span>⏳ Loading more events...</span>
-            } @else {
-              <span>Load More Events (Showing {{ events().length }} of {{ totalElements() }})</span>
-            }
+            (click)="mobileSidebarOpen.set(false)"
+            aria-label="Close events sidebar"
+            class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 lg:hidden cursor-pointer">
+            &times;
+          </button>
+        </div>
+        <button
+          type="button"
+          (click)="selectScope('all')"
+          [class]="sidebarScope() === 'all' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-50'"
+          class="w-full flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-medium transition cursor-pointer">
+          <span>All Events</span>
+        </button>
+
+        <button
+          type="button"
+          (click)="selectScope('created')"
+          [class]="sidebarScope() === 'created' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-50'"
+          class="w-full flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-medium transition cursor-pointer">
+          <span>Created by Me</span>
+        </button>
+
+        <button
+          type="button"
+          (click)="selectScope('deleted')"
+          [class]="sidebarScope() === 'deleted' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-50'"
+          class="w-full flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-medium transition cursor-pointer">
+          <span>Deleted Events</span>
+        </button>
+      </div>
+
+      <!-- Event Storage Meter -->
+      <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+        <div class="flex items-center justify-between text-xs font-semibold text-slate-900">
+          <span>Total Storage</span>
+          <span class="text-slate-500">{{ storagePercent() }}%</span>
+        </div>
+        <div class="mt-2.5 h-2 rounded-full bg-slate-100 overflow-hidden">
+          <div class="h-full bg-slate-900 transition-all duration-300" [style.width.%]="storagePercent()"></div>
+        </div>
+        <div class="mt-2 flex items-center justify-between text-xs text-slate-500">
+          <span class="font-semibold text-slate-900">{{ formatSize(storageUsedBytes()) }} used</span>
+          <span>of {{ formatSize(storageLimitBytes()) }}</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Events Column -->
+    <section class="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 space-y-5 overflow-x-clip">
+      <div class="flex items-center justify-between lg:hidden">
+        <button
+          type="button"
+          (click)="mobileSidebarOpen.set(true)"
+          class="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer">
+          <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
+          </svg>
+          Events Menu
+        </button>
+      </div>
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 class="text-2xl font-bold tracking-tight text-slate-900">
+            {{ sidebarScope() === 'deleted' ? 'Deleted Events' : sidebarScope() === 'created' ? 'Created by Me' : 'Events' }}
+          </h1>
+          <p class="text-xs text-slate-500 mt-0.5">
+            {{ sidebarScope() === 'deleted'
+              ? 'Soft-deleted events and their media purge permanently at 11:55 PM IST tonight.'
+              : 'Browse, create and manage shared event albums.' }}
+          </p>
+        </div>
+
+        <a
+          routerLink="/events/create"
+          class="inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 transition shrink-0">
+          + Create Event
+        </a>
+      </div>
+
+      <!-- Search + Filters Row (unboxed on canvas) -->
+      <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+        <div class="sm:col-span-5">
+          <label for="events-search" class="inclusively-hidden">Search events</label>
+          <input
+            id="events-search"
+            type="search"
+            [ngModel]="searchQuery()"
+            (ngModelChange)="onSearchInput($event)"
+            placeholder="Search events..."
+            class="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-900 placeholder-slate-400 shadow-2xs outline-none focus:border-slate-900" />
+        </div>
+
+        <div class="sm:col-span-2">
+          <select
+            aria-label="Filter by event visibility"
+            [ngModel]="typeFilter()"
+            (ngModelChange)="typeFilter.set($event); onFilterChange()"
+            class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-2xs outline-none focus:border-slate-900">
+            <option value="">All Types</option>
+            <option value="PUBLIC">Public</option>
+            <option value="PROTECTED">Protected</option>
+            <option value="PRIVATE">Private</option>
+          </select>
+        </div>
+
+        <div class="sm:col-span-2">
+          <!-- Approved rule: All Status | Pending | Approved ONLY -->
+          <select
+            aria-label="Filter by protected access status"
+            [disabled]="sidebarScope() !== 'all'"
+            [ngModel]="statusFilter()"
+            (ngModelChange)="statusFilter.set($event); onFilterChange()"
+            class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-2xs outline-none focus:border-slate-900 disabled:opacity-50">
+            <option value="">All Status</option>
+            <option value="PENDING">Pending</option>
+            <option value="APPROVED">Approved</option>
+          </select>
+        </div>
+
+        <div class="sm:col-span-3">
+          <select
+            aria-label="Sort events"
+            [ngModel]="sortOrder()"
+            (ngModelChange)="sortOrder.set($event); onFilterChange()"
+            class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-2xs outline-none focus:border-slate-900">
+            <option value="newest">Newest First</option>
+            <option value="oldest">Oldest First</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Loading -->
+      @if (isLoading() && events().length === 0) {
+        <div class="rounded-2xl border border-slate-200 bg-white p-12 text-center">
+          <p class="text-sm text-slate-500">Loading events...</p>
+        </div>
+      }
+
+      <!-- Error State -->
+      @if (!isLoading() && loadError() && events().length === 0) {
+        <div class="rounded-2xl border border-rose-200 bg-white p-10 text-center">
+          <h3 class="text-base font-semibold text-slate-900">Unable to load events</h3>
+          <p class="mt-2 text-sm text-slate-600">{{ loadError() }}</p>
+          <button
+            type="button"
+            (click)="loadEvents(0, false)"
+            class="mt-5 inline-flex items-center rounded-xl bg-[#0f172a] px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition">
+            Retry
           </button>
         </div>
       }
-    }
 
-    <!-- Loading State -->
-    @if (isLoading()) {
-      <div class="text-center py-16">
-        <p class="text-slate-400">Loading events...</p>
-      </div>
-    }
+      <!-- Empty State -->
+      @if (!isLoading() && !loadError() && events().length === 0) {
+        <app-ui-empty-state
+          [title]="sidebarScope() === 'deleted' ? 'No Deleted Events' : 'No Events Yet'"
+          [description]="sidebarScope() === 'deleted'
+            ? 'Events you delete remain recoverable here until 11:55 PM IST.'
+            : 'Create your first event to start collecting and sharing memories.'"
+          [actionLabel]="sidebarScope() === 'deleted' ? '' : '+ Create Event'"
+          (action)="router.navigate(['/events/create'])">
+          <svg icon class="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+          </svg>
+        </app-ui-empty-state>
+      }
 
-    <!-- Empty State -->
-    @if (!isLoading() && events().length === 0) {
-      <div class="text-center py-16">
-        <div class="text-5xl mb-4">🎪</div>
-        <h3 class="text-2xl font-bold mb-2">No Events Found</h3>
-        <p class="text-slate-400 mb-6">Get started by creating your first event</p>
-        <a routerLink="/event/create" class="inline-block px-6 py-3 bg-blue-600 hover:bg-blue-700 rounded-lg font-semibold transition">
-          Create Event
-        </a>
-      </div>
-    }
+      <!-- Event Cards Grid (Dark Card Stage + White Details matching 4A) -->
+      @if (events().length > 0) {
+        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-5">
+          @for (event of events(); track event.id) {
+            <article class="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-2xs hover:shadow-md transition flex flex-col">
+              <!-- Dark Cover Area -->
+              <div
+                class="relative h-44 bg-slate-900 overflow-hidden cursor-pointer"
+                (click)="viewEventOrRequest(event)">
+                @if (event.coverImageId) {
+                  <img
+                    [src]="getCoverImageUrl(event.coverImageId)"
+                    [alt]="event.title"
+                    class="w-full h-full object-cover opacity-85" />
+                }
+                <div class="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-transparent to-slate-950/35"></div>
+
+                <!-- Visibility Pill Top Left -->
+                <span class="absolute top-3 left-3 inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-slate-900 shadow-xs">
+                  {{ event.visibility === 'PUBLIC' ? 'Public' : event.visibility === 'PROTECTED' ? 'Protected' : 'Private' }}
+                </span>
+
+                <!-- Quick Menu Top Right -->
+                <div class="absolute top-3 right-3" (click)="$event.stopPropagation()">
+                  <button
+                    type="button"
+                    (click)="toggleMenu(event.id)"
+                    aria-label="Event options"
+                    class="h-8 w-8 rounded-full bg-white/95 text-slate-900 hover:bg-white flex items-center justify-center text-xs font-bold shadow-xs cursor-pointer">
+                    •••
+                  </button>
+                  @if (menuOpenForId() === event.id) {
+                    <div class="absolute right-0 mt-1.5 w-44 rounded-xl border border-slate-200 bg-white py-1 shadow-xl z-20 text-xs">
+                      @if (sidebarScope() !== 'deleted') {
+                        <button
+                          type="button"
+                          (click)="menuOpenForId.set(null); shareEventTarget.set(event)"
+                          class="w-full text-left px-3.5 py-2 text-slate-700 hover:bg-slate-50 font-medium cursor-pointer">
+                          Share Link
+                        </button>
+                        <button
+                          type="button"
+                          (click)="menuOpenForId.set(null); qrEventTarget.set(event)"
+                          class="w-full text-left px-3.5 py-2 text-slate-700 hover:bg-slate-50 font-medium cursor-pointer">
+                          QR Code
+                        </button>
+                        @if (isOwner(event)) {
+                          <button
+                            type="button"
+                            (click)="requestSoftDelete(event)"
+                            class="w-full text-left px-3.5 py-2 text-red-600 hover:bg-red-50 font-medium cursor-pointer">
+                            Delete Event
+                          </button>
+                        }
+                      } @else {
+                        <button
+                          type="button"
+                          (click)="menuOpenForId.set(null); restoreDeletedEvent(event)"
+                          class="w-full text-left px-3.5 py-2 text-slate-800 hover:bg-slate-50 font-medium cursor-pointer">
+                          Restore Event
+                        </button>
+                        <button
+                          type="button"
+                          (click)="requestPermanentDelete(event)"
+                          class="w-full text-left px-3.5 py-2 text-red-600 hover:bg-red-50 font-medium cursor-pointer">
+                          Delete Permanently
+                        </button>
+                      }
+                    </div>
+                  }
+                </div>
+              </div>
+
+              <!-- Card Footer Info -->
+              <div class="p-4 flex-1 flex flex-col justify-between gap-3">
+                <div>
+                  <h2
+                    class="text-base font-bold text-slate-900 truncate cursor-pointer hover:underline"
+                    (click)="viewEventOrRequest(event)">
+                    {{ event.title }}
+                  </h2>
+                  @if (event.description) {
+                    <p class="mt-0.5 text-xs text-slate-500 line-clamp-2">{{ event.description }}</p>
+                  }
+                </div>
+
+                <div class="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-xs text-slate-500">
+                  <div class="flex flex-wrap items-center gap-3">
+                    <span>{{ event.mediaCount ?? 0 }} media</span>
+                    @if (event.eventDate) {
+                      <span>{{ event.eventDate | date:'MMM d, y' }}</span>
+                    }
+                  </div>
+
+                  @if (sidebarScope() === 'deleted') {
+                    <div class="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        (click)="restoreDeletedEvent(event)"
+                        class="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer">
+                        Restore
+                      </button>
+                      <button
+                        type="button"
+                        (click)="requestPermanentDelete(event)"
+                        class="rounded-lg bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700 cursor-pointer">
+                        Delete Now
+                      </button>
+                    </div>
+                  } @else if (event.visibility === 'PROTECTED' && ['none', 'expired', 'revoked', 'rejected'].includes(event.accessStatus || 'none')) {
+                    <button
+                      type="button"
+                      (click)="viewEventOrRequest(event)"
+                      class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 hover:bg-slate-50 cursor-pointer">
+                      Request Access
+                    </button>
+                  } @else if (event.visibility === 'PROTECTED' && event.accessStatus === 'pending') {
+                    <span class="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                      Pending
+                    </span>
+                  } @else {
+                    <button
+                      type="button"
+                      (click)="viewEventOrRequest(event)"
+                      class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 hover:bg-slate-50 cursor-pointer">
+                      View Event ›
+                    </button>
+                  }
+                </div>
+              </div>
+            </article>
+          }
+        </div>
+
+        @if (hasMore()) {
+          <div class="text-center pt-2">
+            <button
+              type="button"
+              [disabled]="isLoadingMore()"
+              (click)="loadMore()"
+              class="rounded-lg border border-slate-200 bg-white px-5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer">
+              {{ isLoadingMore() ? 'Loading...' : 'Load More Events' }}
+            </button>
+          </div>
+        }
+      }
+    </section>
   </div>
-
-  <!-- Request Access Modal (reused component) -->
-  @if (showRequestModal() && pendingRequestEvent(); as reqEvent) {
-    <app-event-access-request [eventId]="reqEvent.id" [event]="reqEvent"
-      [autoOpen]="true" [hideButton]="true" (requestSubmitted)="onRequestSubmitted()" (requestWithdrawn)="onRequestWithdrawn()">
-    </app-event-access-request>
-  }
 </app-layout>
+
+@if (showRequestModal() && pendingRequestEvent()) {
+  <app-event-access-request
+    [eventId]="pendingRequestEvent()!.id || pendingRequestEvent()!.eventId || ''"
+    [event]="pendingRequestEvent()!"
+    [autoOpen]="true"
+    [hideButton]="true"
+    (requestSubmitted)="onRequestSubmitted()"
+    (requestWithdrawn)="onRequestWithdrawn()">
+  </app-event-access-request>
+}
+
+<app-share-modal
+  [open]="shareEventTarget() !== null"
+  mode="event"
+  [eventShareUrl]="shareEventTarget() ? buildEventShareUrl(shareEventTarget()!) : ''"
+  (requestQr)="qrEventTarget.set(shareEventTarget())"
+  (closed)="shareEventTarget.set(null)">
+</app-share-modal>
+
+<app-qr-code-modal
+  [open]="qrEventTarget() !== null"
+  [title]="qrEventTarget()?.title || 'Event QR Code'"
+  subtitle="Scan to open this shared event"
+  [url]="qrEventTarget() ? buildEventShareUrl(qrEventTarget()!) : ''"
+  (closed)="qrEventTarget.set(null)">
+</app-qr-code-modal>
+
+<app-confirm-dialog
+  [open]="confirmDeleteTarget() !== null"
+  [title]="confirmDeleteTarget()?.permanent ? 'Permanently Delete Event?' : 'Delete Event?'"
+  [message]="confirmDeleteTarget()?.permanent
+    ? 'This will immediately and permanently delete this event and all of its media. This cannot be undone.'
+    : 'This will move the event and its media to Deleted Events until 11:55 PM IST tonight.'"
+  [confirmLabel]="confirmDeleteTarget()?.permanent ? 'Delete Permanently' : 'Move to Deleted Events'"
+  cancelLabel="Cancel"
+  [destructive]="true"
+  (confirmed)="confirmDelete()"
+  (cancelled)="confirmDeleteTarget.set(null)">
+</app-confirm-dialog>
+
+<app-purge-window-notice-dialog
+  [open]="purgeNotice().open"
+  [message]="purgeNotice().message"
+  [resumesAt]="purgeNotice().resumesAt"
+  [allowPermanentDeleteNow]="!!purgeNotice().retryPermanentEvent"
+  (permanentDeleteRequested)="purgeNotice().retryPermanentEvent ? requestPermanentDelete(purgeNotice().retryPermanentEvent!) : null; purgeNotice.set({ open: false, message: '' })"
+  (closed)="purgeNotice.set({ open: false, message: '' })">
+</app-purge-window-notice-dialog>

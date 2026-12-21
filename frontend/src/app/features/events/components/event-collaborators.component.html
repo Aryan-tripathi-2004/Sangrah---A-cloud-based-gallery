@@ -1,194 +1,242 @@
-<div class="bg-white dark:bg-slate-900 rounded-2xl shadow-md border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 max-w-3xl overflow-hidden mt-6 mb-12">
+<div class="overflow-hidden rounded-2xl border border-[#e2e8f0] bg-white shadow-xs">
+  <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#e2e8f0] px-6 py-4">
+    <div>
+      <h2 class="text-lg font-semibold text-[#0f172a]">People &amp; Permissions</h2>
+      <p class="text-xs text-[#64748b]">
+        {{ ownerCount() }} Owner &middot; {{ collaboratorCount() }} Collaborators &middot; {{ guestCount() }} Guests
+      </p>
+    </div>
 
-  <!-- Header -->
-  <div class="px-6 py-5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50">
-    <h2 class="text-xl font-bold flex items-center gap-2.5">
-      <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
-      </svg>
-      Manage Collaborators
-    </h2>
-    <p class="text-sm text-slate-500 dark:text-slate-400 mt-1 ml-8">Control who can access and contribute to this event</p>
+    @if (isOwner()) {
+      <div class="flex rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-1">
+        <button
+          type="button"
+          (click)="currentTab.set('people')"
+          class="cursor-pointer rounded-lg px-3.5 py-1.5 text-xs font-semibold transition"
+          [class.bg-[#0f172a]]="currentTab() === 'people'"
+          [class.text-white]="currentTab() === 'people'"
+          [class.text-[#64748b]]="currentTab() !== 'people'"
+        >
+          All People ({{ people().length }})
+        </button>
+        <button
+          type="button"
+          (click)="currentTab.set('add')"
+          class="cursor-pointer rounded-lg px-3.5 py-1.5 text-xs font-semibold transition"
+          [class.bg-[#0f172a]]="currentTab() === 'add'"
+          [class.text-white]="currentTab() === 'add'"
+          [class.text-[#64748b]]="currentTab() !== 'add'"
+        >
+          + Add Collaborator
+        </button>
+      </div>
+    }
   </div>
 
   <div class="p-6">
-    <!-- Tabs -->
-    <div class="flex bg-slate-100 p-1 flex-wrap rounded-lg mb-6 dark:bg-slate-800">
-      <button
-        (click)="currentTab.set('collaborators')"
-        [class.bg-white]="currentTab() === 'collaborators'"
-        [class.dark:bg-slate-700]="currentTab() === 'collaborators'"
-        [class.shadow-sm]="currentTab() === 'collaborators'"
-        [class.text-slate-900]="currentTab() === 'collaborators'"
-        [class.dark:text-white]="currentTab() === 'collaborators'"
-        class="flex-1 py-2 px-4 rounded-md text-sm font-medium transition-all text-center">
-        Collaborators ({{ collaborators().length }})
-      </button>
-      <button
-        (click)="currentTab.set('add')"
-        [class.bg-white]="currentTab() === 'add'"
-        [class.dark:bg-slate-700]="currentTab() === 'add'"
-        [class.shadow-sm]="currentTab() === 'add'"
-        [class.text-slate-900]="currentTab() === 'add'"
-        [class.dark:text-white]="currentTab() === 'add'"
-        class="flex-1 py-2 px-4 rounded-md text-sm font-medium transition-all text-center">
-        Add People
-      </button>
-    </div>
-
-    <!-- Tab: Collaborators -->
-    @if (currentTab() === 'collaborators') {
-      <div class="space-y-3">
-        @if (collaborators().length === 0) {
-          <div class="text-center py-8 text-slate-500 border border-dashed border-slate-300 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-800/20">
-            No collaborators added yet.
-          </div>
-        }
-        @for (collab of collaborators(); track collab.userId || collab) {
-          <div
-            class="border border-slate-200 dark:border-slate-700 rounded-lg p-4 bg-white dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-600 transition">
-            <div class="flex items-center justify-between mb-3">
-              <div class="flex items-center gap-3">
-                <app-user-avatar
-                  [name]="collab.displayName || collab.email || 'Collaborator'"
-                  [avatarUrl]="collab.avatarUrl"
-                  size="lg"
-                  tone="slate"
-                  [decorative]="true" />
-                <div>
-                  <p class="font-semibold text-slate-900 dark:text-white text-sm">{{ collab.displayName || 'Collaborator' }}</p>
-                  <p class="text-xs text-slate-500">{{ collab.email || 'Collaborator' }}</p>
-                </div>
-              </div>
-              <div class="flex items-center gap-2">
-                <button
-                  (click)="togglePermissions(collab)"
-                  class="px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 transition">
-                  Edit Access
-                </button>
-                <button
-                  (click)="removeCollaborator(collab.userId)"
-                  class="px-2 py-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition">
-                  🗑️
-                </button>
-              </div>
-            </div>
-            <!-- Expanded Permissions -->
-            @if (collab.showPermissions) {
-              <div class="mt-3 pt-3 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/30 -mx-4 -mb-4 p-4">
-                <p class="text-xs font-bold text-slate-600 dark:text-slate-300 mb-3 uppercase">Permissions</p>
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm">
-                  <label class="flex items-center gap-2 text-slate-700 dark:text-slate-200 cursor-pointer">
-                    <input [(ngModel)]="collab.canUploadMedia" (change)="updatePermissions(collab.userId, collab)" type="checkbox" class="w-4 h-4">
-                    <span class="text-sm">Can Upload Media</span>
-                  </label>
-                  <label class="flex items-center gap-2 text-slate-700 dark:text-slate-200 cursor-pointer">
-                    <input [(ngModel)]="collab.canDirectUpload" (change)="updatePermissions(collab.userId, collab)" type="checkbox" class="w-4 h-4">
-                    <span class="text-sm">Can Direct Upload</span>
-                  </label>
-                  <label class="flex items-center gap-2 text-slate-700 dark:text-slate-200 cursor-pointer">
-                    <input [(ngModel)]="collab.canReviewMedia" (change)="updatePermissions(collab.userId, collab)" type="checkbox" class="w-4 h-4">
-                    <span class="text-sm">Can Approve Media</span>
-                  </label>
-                  <label class="flex items-center gap-2 text-slate-700 dark:text-slate-200 cursor-pointer">
-                    <input [(ngModel)]="collab.canReviewAccessRequests" (change)="updatePermissions(collab.userId, collab)" type="checkbox" class="w-4 h-4">
-                    <span class="text-sm">Review Access Requests</span>
-                  </label>
-                  <label class="flex items-center gap-2 text-slate-700 dark:text-slate-200 cursor-pointer">
-                    <input [(ngModel)]="collab.canDeleteMedia" (change)="updatePermissions(collab.userId, collab)" type="checkbox" class="w-4 h-4">
-                    <span class="text-sm">Can Delete Media</span>
-                  </label>
-                  <label class="flex items-center gap-2 text-slate-700 dark:text-slate-200 cursor-pointer">
-                    <input [(ngModel)]="collab.canEditEventDetails" (change)="updatePermissions(collab.userId, collab)" type="checkbox" class="w-4 h-4">
-                    <span class="text-sm">Can Edit Event</span>
-                  </label>
-                </div>
-              </div>
-            }
-          </div>
-        }
-      </div>
-    }
-
-    <!-- Tab: Add People -->
-    @if (currentTab() === 'add') {
-      <div class="space-y-4">
-        <p class="text-sm font-semibold text-slate-800 dark:text-slate-200">Search for users by email</p>
-        <div class="relative">
-          <input
-            [ngModel]="searchQuery()"
-            (ngModelChange)="searchQuery.set($event)"
-            (keyup.enter)="startAddingUser()"
-            type="email"
-            placeholder="Enter email address to invite..."
-            class="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg py-2.5 pl-3 pr-4 text-slate-900 dark:text-white placeholder-slate-400 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none">
+    @if (currentTab() === 'people') {
+      @if (loading()) {
+        <div class="space-y-3">
+          @for (item of [1, 2, 3]; track item) {
+            <div class="h-16 animate-pulse rounded-xl bg-slate-100"></div>
+          }
         </div>
-        @if (searchQuery() && searchQuery().includes('@')) {
-          <div class="mt-4">
-            <div class="border border-slate-200 dark:border-slate-700 rounded-lg p-3 flex items-center justify-between bg-white dark:bg-slate-800">
-              <div class="flex items-center gap-3">
-                <div class="h-10 w-10 rounded-full bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold text-sm">
-                  {{ searchQuery().charAt(0).toUpperCase() }}
+      } @else if (people().length === 0) {
+        <div class="rounded-xl border border-dashed border-[#cbd5e1] bg-[#f8fafc] p-8 text-center text-sm text-[#64748b]">
+          No people listed on this event yet.
+        </div>
+      } @else {
+        <div class="space-y-3">
+          @for (person of people(); track person.userId) {
+            <div class="overflow-hidden rounded-xl border border-[#e2e8f0] bg-white transition hover:border-[#cbd5e1]">
+              <div class="flex flex-wrap items-center justify-between gap-3 p-4">
+                <div class="flex min-w-0 items-center gap-3">
+                  <app-user-avatar
+                    [name]="person.displayName || person.email || 'Member'"
+                    [avatarUrl]="person.avatarUrl"
+                    size="md"
+                    tone="slate"
+                    [decorative]="true"
+                  />
+                  <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <p class="truncate text-sm font-semibold text-[#0f172a]">
+                        {{ person.displayName || 'Member' }}
+                      </p>
+                      @if (person.role === 'OWNER') {
+                        <span class="rounded-full bg-[#0f172a] px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                          Owner
+                        </span>
+                      } @else if (person.role === 'COLLABORATOR') {
+                        <span class="rounded-full border border-[#cbd5e1] bg-[#f8fafc] px-2.5 py-0.5 text-[11px] font-semibold text-[#334155]">
+                          Collaborator
+                        </span>
+                      } @else {
+                        <span class="rounded-full border border-[#e2e8f0] bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#64748b]">
+                          Guest
+                        </span>
+                      }
+                    </div>
+                    <p class="truncate text-xs text-[#64748b]">
+                      {{ person.email || (person.username ? '@' + person.username : 'Approved participant') }}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <p class="font-semibold text-sm text-slate-900 dark:text-white">{{ searchQuery() }}</p>
-                </div>
+
+                @if (isOwner() && person.role === 'COLLABORATOR') {
+                  <div class="flex items-center gap-2">
+                    <button
+                      type="button"
+                      (click)="togglePermissions(person)"
+                      class="cursor-pointer rounded-lg border border-[#e2e8f0] bg-white px-3 py-1.5 text-xs font-medium text-[#334155] transition hover:bg-[#f8fafc]"
+                    >
+                      {{ person.showPermissions ? 'Hide Permissions' : 'Edit Permissions' }}
+                    </button>
+                    <button
+                      type="button"
+                      (click)="promptRemove(person)"
+                      [disabled]="busyUserId() === person.userId"
+                      class="cursor-pointer rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-medium text-red-700 transition hover:bg-red-50 disabled:opacity-50"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                }
+
+                @if (isOwner() && person.role === 'GUEST') {
+                  <div class="flex items-center gap-2">
+                    <button
+                      type="button"
+                      (click)="promoteGuest(person)"
+                      [disabled]="busyUserId() === person.userId"
+                      class="cursor-pointer rounded-lg bg-[#0f172a] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:opacity-50"
+                    >
+                      Promote to Collaborator
+                    </button>
+                    <button
+                      type="button"
+                      (click)="promptRemove(person)"
+                      [disabled]="busyUserId() === person.userId"
+                      class="cursor-pointer rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-medium text-red-700 transition hover:bg-red-50 disabled:opacity-50"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                }
               </div>
-              <button
-                (click)="startAddingUser()"
-                class="px-4 py-1.5 bg-black text-white dark:bg-white dark:text-black hover:bg-slate-800 dark:hover:bg-slate-200 text-sm font-semibold rounded-lg transition">
-                Add
-              </button>
+
+              <!-- Checkboxes ONLY for Collaborators -->
+              @if (isOwner() && person.role === 'COLLABORATOR' && person.showPermissions) {
+                <div class="border-t border-[#e2e8f0] bg-[#f8fafc] px-4 py-3.5">
+                  <p class="mb-2.5 text-[11px] font-semibold uppercase tracking-wide text-[#64748b]">
+                    Collaborator Permissions
+                  </p>
+                  <div class="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                    <label class="flex cursor-pointer items-center gap-2 text-xs text-[#334155]">
+                      <input [(ngModel)]="person.canUploadMedia" (change)="updatePermissions(person)" type="checkbox" class="h-4 w-4 accent-[#0f172a]" />
+                      Can Upload Media
+                    </label>
+                    <label class="flex cursor-pointer items-center gap-2 text-xs text-[#334155]">
+                      <input [(ngModel)]="person.canDirectUpload" (change)="updatePermissions(person)" type="checkbox" class="h-4 w-4 accent-[#0f172a]" />
+                      Direct Upload (Skip Queue)
+                    </label>
+                    <label class="flex cursor-pointer items-center gap-2 text-xs text-[#334155]">
+                      <input [(ngModel)]="person.canReviewMedia" (change)="updatePermissions(person)" type="checkbox" class="h-4 w-4 accent-[#0f172a]" />
+                      Review / Approve Media
+                    </label>
+                    <label class="flex cursor-pointer items-center gap-2 text-xs text-[#334155]">
+                      <input [(ngModel)]="person.canReviewAccessRequests" (change)="updatePermissions(person)" type="checkbox" class="h-4 w-4 accent-[#0f172a]" />
+                      Review Access Requests
+                    </label>
+                    <label class="flex cursor-pointer items-center gap-2 text-xs text-[#334155]">
+                      <input [(ngModel)]="person.canDeleteMedia" (change)="updatePermissions(person)" type="checkbox" class="h-4 w-4 accent-[#0f172a]" />
+                      Delete Event Media
+                    </label>
+                    <label class="flex cursor-pointer items-center gap-2 text-xs text-[#334155]">
+                      <input [(ngModel)]="person.canEditEventDetails" (change)="updatePermissions(person)" type="checkbox" class="h-4 w-4 accent-[#0f172a]" />
+                      Edit Event Details
+                    </label>
+                  </div>
+                </div>
+              }
             </div>
+          }
+        </div>
+      }
+    } @else {
+      <div class="max-w-lg space-y-4">
+        <div>
+          <label for="collab-email" class="mb-1.5 block text-sm font-medium text-[#0f172a]">
+            User Email Address
+          </label>
+          <input
+            id="collab-email"
+            type="email"
+            [ngModel]="newCollaboratorEmail()"
+            (ngModelChange)="newCollaboratorEmail.set($event)"
+            placeholder="colleague@example.com"
+            class="w-full rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2.5 text-sm text-[#0f172a] placeholder-[#94a3b8] outline-none focus:border-[#0f172a]"
+          />
+        </div>
+
+        <div class="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-4">
+          <p class="mb-3 text-xs font-semibold uppercase tracking-wide text-[#64748b]">Initial Permissions</p>
+          <div class="grid gap-2.5 sm:grid-cols-2">
+            <label class="flex cursor-pointer items-center gap-2 text-xs text-[#334155]">
+              <input [(ngModel)]="newCollaboratorPermissions.canUploadMedia" type="checkbox" class="h-4 w-4 accent-[#0f172a]" />
+              Can Upload Media
+            </label>
+            <label class="flex cursor-pointer items-center gap-2 text-xs text-[#334155]">
+              <input [(ngModel)]="newCollaboratorPermissions.canDirectUpload" type="checkbox" class="h-4 w-4 accent-[#0f172a]" />
+              Direct Upload
+            </label>
+            <label class="flex cursor-pointer items-center gap-2 text-xs text-[#334155]">
+              <input [(ngModel)]="newCollaboratorPermissions.canReviewMedia" type="checkbox" class="h-4 w-4 accent-[#0f172a]" />
+              Review Media
+            </label>
+            <label class="flex cursor-pointer items-center gap-2 text-xs text-[#334155]">
+              <input [(ngModel)]="newCollaboratorPermissions.canReviewAccessRequests" type="checkbox" class="h-4 w-4 accent-[#0f172a]" />
+              Review Access Requests
+            </label>
+            <label class="flex cursor-pointer items-center gap-2 text-xs text-[#334155]">
+              <input [(ngModel)]="newCollaboratorPermissions.canDeleteMedia" type="checkbox" class="h-4 w-4 accent-[#0f172a]" />
+              Delete Event Media
+            </label>
+            <label class="flex cursor-pointer items-center gap-2 text-xs text-[#334155]">
+              <input [(ngModel)]="newCollaboratorPermissions.canEditEventDetails" type="checkbox" class="h-4 w-4 accent-[#0f172a]" />
+              Edit Event Details
+            </label>
           </div>
-        }
-        <!-- Permission Configuration -->
-        @if (stagedUserEmail()) {
-          <div class="mt-6 pt-6 border-t border-slate-200 dark:border-slate-700">
-            <h3 class="text-sm font-bold text-slate-900 dark:text-white mb-4">Configure access for {{ stagedUserEmail() }}</h3>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-6">
-              <label class="flex items-center justify-between p-3 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg cursor-pointer hover:border-blue-400 transition">
-                <span class="text-sm font-medium text-slate-700 dark:text-slate-200">Can Upload Media</span>
-                <input [(ngModel)]="newCollaboratorPermissions.canUploadMedia" type="checkbox" class="w-4 h-4 text-blue-600">
-              </label>
-              <label class="flex items-center justify-between p-3 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg cursor-pointer hover:border-blue-400 transition">
-                <span class="text-sm font-medium text-slate-700 dark:text-slate-200">Can Direct Upload</span>
-                <input [(ngModel)]="newCollaboratorPermissions.canDirectUpload" type="checkbox" class="w-4 h-4 text-blue-600">
-              </label>
-              <label class="flex items-center justify-between p-3 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg cursor-pointer hover:border-blue-400 transition">
-                <span class="text-sm font-medium text-slate-700 dark:text-slate-200">Can Approve Media</span>
-                <input [(ngModel)]="newCollaboratorPermissions.canReviewMedia" type="checkbox" class="w-4 h-4 text-blue-600">
-              </label>
-              <label class="flex items-center justify-between p-3 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg cursor-pointer hover:border-blue-400 transition">
-                <span class="text-sm font-medium text-slate-700 dark:text-slate-200">Review Access Requests</span>
-                <input [(ngModel)]="newCollaboratorPermissions.canReviewAccessRequests" type="checkbox" class="w-4 h-4 text-blue-600">
-              </label>
-              <label class="flex items-center justify-between p-3 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg cursor-pointer hover:border-blue-400 transition">
-                <span class="text-sm font-medium text-slate-700 dark:text-slate-200">Can Delete Media</span>
-                <input [(ngModel)]="newCollaboratorPermissions.canDeleteMedia" type="checkbox" class="w-4 h-4 text-blue-600">
-              </label>
-              <label class="flex items-center justify-between p-3 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg cursor-pointer hover:border-blue-400 transition">
-                <span class="text-sm font-medium text-slate-700 dark:text-slate-200">Can Edit Event</span>
-                <input [(ngModel)]="newCollaboratorPermissions.canEditEventDetails" type="checkbox" class="w-4 h-4 text-blue-600">
-              </label>
-            </div>
-            <div class="flex gap-3">
-              <button
-                (click)="addCollaborator()"
-                [disabled]="isAdding()"
-                class="flex-1 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-semibold py-2.5 px-4 rounded-lg transition">
-                {{ isAdding() ? '⏳ Adding...' : '✅ Add Collaborator' }}
-              </button>
-              <button
-                (click)="resetForm()"
-                class="px-4 py-2.5 bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-200 font-medium rounded-lg transition">
-                Cancel
-              </button>
-            </div>
-          </div>
-        }
+        </div>
+
+        <div class="flex justify-end gap-2">
+          <button
+            type="button"
+            (click)="currentTab.set('people')"
+            class="cursor-pointer rounded-xl border border-[#e2e8f0] bg-white px-4 py-2 text-sm font-medium text-[#334155] hover:bg-[#f8fafc]"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            (click)="addCollaborator()"
+            [disabled]="isAdding()"
+            class="cursor-pointer rounded-xl bg-[#0f172a] px-5 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+          >
+            {{ isAdding() ? 'Adding...' : 'Add Collaborator' }}
+          </button>
+        </div>
       </div>
     }
-
   </div>
 </div>
+
+<app-confirm-dialog
+  [open]="!!pendingRemoveEntry()"
+  title="Remove person from event?"
+  [message]="'Remove ' + (pendingRemoveEntry()?.displayName || 'this member') + ' from the event?'"
+  confirmLabel="Remove"
+  [destructive]="true"
+  (confirmed)="confirmRemove()"
+  (cancelled)="pendingRemoveEntry.set(null)"
+></app-confirm-dialog>

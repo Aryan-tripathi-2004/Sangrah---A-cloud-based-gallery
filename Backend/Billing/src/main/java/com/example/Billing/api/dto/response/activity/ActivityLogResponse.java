@@ -9,6 +9,7 @@ import java.util.List;
 public record ActivityLogResponse(
         ActivityLogSummaryDTO summary,
         List<ActivityLogItemDTO> logs,
+        List<ActorFilterOptionDTO> actors,
         int totalPages,
         long totalElements,
         int currentPage,
@@ -16,11 +17,19 @@ public record ActivityLogResponse(
         boolean hasMore
 ) {
     @Builder
+    public record ActorFilterOptionDTO(
+            String userId,
+            String displayName
+    ) {}
+
+    @Builder
     public record ActivityLogSummaryDTO(
             Integer totalUploadsCount,
             Long totalUploadsBytes,
             Integer totalDeletionsCount,
             Long totalDeletionsFreedBytes,
+            Long storageChangeBytes,
+            Integer totalActionsCount,
             Integer galleryFilesCount,
             Long galleryFilesBytes,
             Integer eventsActivitiesCount,
@@ -42,9 +51,14 @@ public record ActivityLogResponse(
             String eventOrAlbum,
             String role,
             Long sizeDeltaBytes,
+            Long storageChangeBytes,
             Instant timestamp,
+            String actorUserId,
             String actorName,
             String actorAvatarUrl,
+            String mediaId,
+            List<String> mediaPreviewIds,
+            Integer mediaAffectedCount,
             String details
     ) {}
 }

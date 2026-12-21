@@ -43,7 +43,11 @@ public class OrphanedMediaReconciliationScheduler {
             String mediaId = item.getOldMediaId();
             String userId = item.getUserId() != null ? item.getUserId() : "SYSTEM";
             try {
-                mediaServiceClient.deleteMedia(mediaId, userId);
+                if (item.isPermanent()) {
+                    mediaServiceClient.permanentlyDeleteMedia(mediaId, userId);
+                } else {
+                    mediaServiceClient.deleteMedia(mediaId, userId);
+                }
                 item.setStatus(OrphanedMediaStatus.RESOLVED);
                 item.setResolvedAt(Instant.now());
                 item.setLastAttemptAt(Instant.now());

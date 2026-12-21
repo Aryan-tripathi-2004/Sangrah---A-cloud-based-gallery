@@ -2,9 +2,34 @@ export interface User {
   id: string;
   email: string;
   displayName: string;
+  username?: string;
   createdAt: string;
   bio?: string;
   avatarUrl?: string;
+  isProfilePublic?: boolean;
+  status?: 'ACTIVE' | 'PENDING_DELETION' | string;
+  deletionRequestedAt?: string;
+  scheduledPurgeAt?: string;
+}
+
+export interface UsernameAvailabilityResponse {
+  username: string;
+  available: boolean;
+  reason?: string;
+}
+
+export interface PublicProfileResponse {
+  userId?: string | null;
+  username: string;
+  displayName?: string | null;
+  bio?: string | null;
+  avatarUrl?: string | null;
+  isProfilePublic: boolean;
+}
+
+export interface ChangePasswordPayload {
+  currentPassword: string;
+  newPassword: string;
 }
 
 export interface LoginPayload {
@@ -16,12 +41,15 @@ export interface RegisterPayload {
   email: string;
   password: string;
   displayName: string;
+  username: string;
 }
 
 export interface AuthResponse {
   token: string;
   refreshToken?: string;
   user: User;
+  recoveryRequired?: boolean;
+  scheduledPurgeAt?: string;
 }
 
 export interface CollaboratorPermissions {
@@ -69,14 +97,22 @@ export interface Event {
   id: string;
   eventId?: string;
   ownerUserId: string;
+  ownerDisplayName?: string;
+  ownerUsername?: string;
   title: string;
-  description: string;
-  eventDate: string;
+  description?: string | null;
+  eventDate?: string | null;
   visibility: string;
   moderationEnabled: boolean;
+  activityVisibility?: 'OWNER_ONLY' | 'OWNER_AND_COLLABORATORS' | 'EVERYONE_WITH_ACCESS' | string;
   status: string;
   coverImageId?: string;
   createdAt: string;
+  deletedAt?: string | null;
+  scheduledPurgeAt?: string | null;
+  mediaCount?: number;
+  photoCount?: number;
+  videoCount?: number;
   uploadPolicy?: string;
   moderationRequired?: boolean;
   requiresApproval?: boolean;
@@ -88,10 +124,154 @@ export interface Event {
 
 export interface UpdateEventPayload {
   title: string;
-  description?: string;
-  eventDate: string;
+  description?: string | null;
+  eventDate?: string | null;
   visibility: 'PUBLIC' | 'PROTECTED' | 'PRIVATE' | string;
-  moderationEnabled: boolean;
+  moderationEnabled?: boolean;
+  activityVisibility?: 'OWNER_ONLY' | 'OWNER_AND_COLLABORATORS' | 'EVERYONE_WITH_ACCESS' | string;
+}
+
+export interface CreateEventPayload {
+  title: string;
+  description?: string | null;
+  eventDate?: string | null;
+  visibility: 'PUBLIC' | 'PROTECTED' | 'PRIVATE';
+  moderationEnabled?: boolean;
+}
+
+export interface EventParticipant {
+  userId: string;
+  email?: string;
+  displayName?: string;
+  username?: string;
+  avatarUrl?: string;
+  role: 'OWNER' | 'COLLABORATOR' | 'GUEST' | string;
+  permissions?: string[];
+}
+
+export interface EventParticipantsResponse {
+  eventId?: string;
+  participants?: EventParticipant[];
+  content?: EventParticipant[];
+  page?: number;
+  size?: number;
+  totalElements?: number;
+  totalPages?: number;
+  hasNext?: boolean;
+}
+
+export interface EventActivityItem {
+  id: string;
+  eventId: string;
+  eventTitle?: string;
+  actorUserId?: string;
+  actorName?: string;
+  actorAvatarUrl?: string;
+  actorRole?: string;
+  actionType: string;
+  details?: string;
+  mediaId?: string;
+  fileName?: string;
+  mediaType?: string;
+  sizeBytes?: number;
+  signedSizeDeltaBytes?: number;
+  timestamp: string;
+}
+
+export interface RequestsSummary {
+  pendingAccessCount: number;
+  pendingMediaCount: number;
+  totalPending: number;
+  processedCount: number;
+}
+
+export interface PendingAccessRequestItem {
+  requestId: string;
+  eventId: string;
+  eventTitle: string;
+  requesterUserId: string;
+  requesterName: string;
+  requesterEmail?: string;
+  requesterUsername?: string;
+  requesterAvatarUrl?: string;
+  message?: string;
+  requestedAt: string;
+}
+
+export interface PendingMediaItem {
+  mediaId: string;
+  fileName: string;
+  mimeType: string;
+  mediaType: string;
+  uploadedAt: string;
+}
+
+export interface PendingMediaUploaderGroup {
+  eventId: string;
+  eventTitle: string;
+  uploaderUserId: string;
+  uploaderName: string;
+  uploaderAvatarUrl?: string;
+  count: number;
+  items: PendingMediaItem[];
+}
+
+export interface ProcessedRequestItem {
+  id: string;
+  kind: 'ACCESS' | 'MEDIA' | string;
+  eventId: string;
+  eventTitle: string;
+  targetUserId?: string;
+  targetUserName?: string;
+  fileName?: string;
+  status: 'APPROVED' | 'REJECTED' | 'REVOKED' | string;
+  rejectionReason?: string;
+  decidedAt: string;
+  decidedByUserId?: string;
+}
+
+export interface ChunkUploadInitPayload {
+  originalFileName: string;
+  declaredMimeType?: string;
+  declaredSizeBytes: number;
+}
+
+export interface ChunkUploadSessionResponse {
+  sessionId: string;
+  status: 'INITIATED' | 'UPLOADING' | 'COMPLETED' | 'ABORTED' | string;
+  chunkSizeBytes: number;
+  totalChunks: number;
+  uploadedChunks: number[];
+  declaredSizeBytes: number;
+  originalFileName: string;
+  expiresAt?: string;
+  batchId?: string;
+}
+
+export interface EventMediaPayloadItem {
+  id?: string;
+  mediaId?: string;
+  originalFileName?: string;
+  fileName?: string;
+  mimeType?: string;
+  mime_type?: string;
+  mediaType?: string;
+  sizeBytes?: number;
+  status?: 'PENDING' | 'APPROVED' | 'REJECTED';
+  uploadedAt?: string;
+  uploaderUserId?: string;
+  uploaderId?: string;
+  uploaderName?: string;
+  uploaderAvatarUrl?: string;
+}
+
+export interface EventMediaListResponse {
+  media?: EventMediaPayloadItem[];
+  pendingCount?: number;
+  approvedCount?: number;
+  rejectedCount?: number;
+  totalElements?: number;
+  hasMore?: boolean;
 }
 
 export interface EventMediaUploadResponse {
@@ -104,6 +284,29 @@ export interface EventMediaUploadResponse {
   sizeBytes?: number;
   uploadedAt?: string;
   message?: string;
+}
+
+export interface UserEventMediaItem {
+  id: string;
+  mediaId: string;
+  eventId: string;
+  eventTitle?: string;
+  eventVisibility?: 'PUBLIC' | 'PROTECTED' | 'PRIVATE' | string;
+  uploaderId?: string;
+  fileName: string;
+  mimeType?: string;
+  mediaType?: 'IMAGE' | 'VIDEO' | string;
+  sizeBytes?: number;
+  uploadedAt?: string;
+}
+
+export interface UserEventMediaListResponse {
+  items: UserEventMediaItem[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  hasMore: boolean;
 }
 
 export interface EventAccessRequest {
@@ -140,6 +343,13 @@ export interface AccessRequestResponse {
 export interface AccessRequestsResponse {
   eventId: string;
   requests: AccessRequestResponse[];
+  page?: number;
+  size?: number;
+  totalElements?: number;
+  totalPages?: number;
+  hasMore?: boolean;
+  pendingCount?: number;
+  approvedCount?: number;
 }
 
 export interface PaginatedResponse<T> {
@@ -192,16 +402,38 @@ export interface MediaItem {
   originalFileName: string;
   mimeType: string;
   sizeBytes: number;
-  type: string;
+  type: 'IMAGE' | 'VIDEO' | string;
   checksumSha256: string;
   metadata: Record<string, unknown>;
   uploadedAt: string;
-  deletedAt?: string;
+  deletedAt?: string | null;
+  permanentlyDeletedAt?: string | null;
+  visibilityStatus?: string;
+  description?: string | null;
+  isFavorite?: boolean;
+  tags?: string[];
+}
+
+export interface GalleryCountsResponse {
+  photos: number;
+  videos: number;
+  favorites: number;
+  trash: number;
+  totalActive: number;
+}
+
+export interface QuotaResponse {
+  message?: string;
+  limitBytes: number;
+  usedBytes: number;
+  deprecated?: boolean;
+  useInstead?: string;
 }
 
 export interface StorageUsage {
   totalBytesUsed: number;
   fileCount: number;
+  limitBytes?: number;
   breakdown: {
     imageBytes: number;
     videoBytes: number;
@@ -248,19 +480,60 @@ export interface GalleryMediaListResponse {
   hasNext?: boolean;
 }
 
+export type NotificationCategory =
+  | 'EVENT_UPDATES'
+  | 'ACCESS_REQUESTS'
+  | 'MEDIA_UPLOADS'
+  | 'BILLING_PAYMENTS'
+  | 'ACCOUNT_SECURITY';
+
+export interface NotificationPayload {
+  title?: string;
+  message?: string;
+  eventId?: string;
+  eventTitle?: string;
+  actorName?: string;
+  requesterEmail?: string;
+  invoiceId?: string;
+  amountDisplay?: string;
+  dueInfo?: string;
+  actionUrl?: string;
+  previewMediaIds?: string[];
+  [key: string]: unknown;
+}
+
 export interface Notification {
   id: string;
   recipientUserId: string;
   type: string;
-  payload: Record<string, unknown>;
+  category?: NotificationCategory | string;
+  payload: NotificationPayload;
   read: boolean;
   createdAt: string;
+  readAt?: string | null;
+}
+
+export interface NotificationCountsResponse {
+  totalCount: number;
+  unreadCount: number;
+  categoryTotalCounts: Record<string, number>;
+  categoryUnreadCounts: Record<string, number>;
+}
+
+export interface NotificationPreferences {
+  inAppEnabled: boolean;
+  emailEnabled: boolean;
 }
 
 export interface NotificationListResponse {
   notifications: Notification[];
   unreadCount: number;
+  totalCount?: number;
   total?: number;
+  page?: number;
+  size?: number;
+  totalPages?: number;
+  hasMore?: boolean;
 }
 
 export interface CostEstimateDTO {

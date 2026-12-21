@@ -150,6 +150,9 @@ export interface ExplorerMediaItemDTO {
   deletedAt?: string;
   uploadedAt?: string;
   canRestore: boolean;
+  canPermanentlyDelete?: boolean;
+  permanentlyDeleted?: boolean;
+  permanentlyDeletedAt?: string | null;
   customTags: string[];
   mimeType?: string;
   entityRefId?: string;
@@ -162,6 +165,8 @@ export interface ActivityLogResponse {
     totalUploadsBytes: number;
     totalDeletionsCount: number;
     totalDeletionsFreedBytes: number;
+    storageChangeBytes?: number;
+    totalActionsCount?: number;
     galleryFilesCount: number;
     galleryFilesBytes: number;
     eventsActivitiesCount: number;
@@ -181,10 +186,19 @@ export interface ActivityLogResponse {
     eventOrAlbum: string;
     role: string;
     sizeDeltaBytes: number;
+    storageChangeBytes?: number;
     timestamp: string;
+    actorUserId?: string;
     actorName: string;
     actorAvatarUrl?: string | null;
+    mediaId?: string;
+    mediaPreviewIds?: string[];
+    mediaAffectedCount?: number;
     details: string;
+  }>;
+  actors?: Array<{
+    userId: string;
+    displayName: string;
   }>;
   totalPages: number;
   totalElements: number;

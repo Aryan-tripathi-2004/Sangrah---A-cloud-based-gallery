@@ -15,8 +15,11 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+
+import java.time.Instant;
 
 @RestController
 @RequestMapping("/api/v1/billing")
@@ -31,8 +34,10 @@ public class BillingController {
     @Operation(summary = "List invoices", description = "Get all invoices for the current user")
     public ResponseEntity<Page<InvoiceDTO>> getInvoices(
             @CurrentUserId String userId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant startDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant endDate,
             @PageableDefault(size = 15, sort = "issuedDate", direction = Sort.Direction.DESC) Pageable pageable) {
-        return ResponseEntity.ok(billingService.getInvoiceHistory(userId, pageable));
+        return ResponseEntity.ok(billingService.getInvoiceHistory(userId, startDate, endDate, pageable));
     }
 
     @GetMapping("/invoices/{invoiceId}")
@@ -73,7 +78,9 @@ public class BillingController {
     @Operation(summary = "Get payment history", description = "Get all payments for the current user")
     public ResponseEntity<Page<PaymentDTO>> getPaymentHistory(
             @CurrentUserId String userId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant startDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant endDate,
             @PageableDefault(size = 10, sort = "transactionDate", direction = Sort.Direction.DESC) Pageable pageable) {
-        return ResponseEntity.ok(billingService.getPaymentHistory(userId, pageable));
+        return ResponseEntity.ok(billingService.getPaymentHistory(userId, startDate, endDate, pageable));
     }
 }

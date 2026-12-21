@@ -1,0 +1,118 @@
+@if (open()) {
+  <div class="fixed inset-x-3 bottom-4 z-40 mx-auto max-w-4xl sm:inset-x-6 sm:bottom-6">
+    <div
+      role="toolbar"
+      [attr.aria-label]="toolbarLabel()"
+      class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e2e8f0] bg-white/95 px-4 py-3 text-[#0f172a] shadow-[0_12px_36px_-8px_rgba(15,23,42,0.18)] backdrop-blur-md"
+    >
+      <div role="group" aria-label="Selection summary" class="flex flex-wrap items-center gap-2 text-xs font-medium">
+        <span class="inline-flex min-h-7 items-center rounded-xl bg-[#0f172a] px-2.5 py-1 font-semibold tabular-nums text-white">
+          {{ selectedCount() }} selected
+        </span>
+
+        <button
+          type="button"
+          [disabled]="busy() || totalVisibleCount() === 0 || selectedCount() >= totalVisibleCount()"
+          (click)="selectAll.emit()"
+          class="min-h-8 cursor-pointer rounded-xl border border-[#e2e8f0] bg-white px-3 py-1.5 font-medium text-[#334155] transition hover:bg-[#f8fafc] hover:text-[#0f172a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0f172a] disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          Select All
+        </button>
+
+        <button
+          type="button"
+          [disabled]="busy() || selectedCount() === 0"
+          (click)="clear.emit()"
+          class="min-h-8 cursor-pointer rounded-xl px-2.5 py-1.5 font-medium text-[#64748b] transition hover:bg-[#f8fafc] hover:text-[#0f172a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0f172a] disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          Clear
+        </button>
+      </div>
+
+      <span
+        role="separator"
+        aria-orientation="vertical"
+        class="hidden h-6 border-l border-[#e2e8f0] sm:block"
+      ></span>
+
+      <div role="group" aria-label="Selected media actions" class="flex flex-wrap items-center gap-2">
+        @if (showFavorite()) {
+          <button
+            type="button"
+            [disabled]="busy() || selectedCount() === 0"
+            (click)="favoriteRequested.emit()"
+            class="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white px-3 py-1.5 text-xs font-semibold text-[#0f172a] transition hover:bg-[#f8fafc] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0f172a] disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <svg class="h-3.5 w-3.5 text-red-500" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12z" />
+            </svg>
+            <span>Favorite</span>
+          </button>
+        }
+
+        @if (showDownload()) {
+          <div class="inline-flex items-center rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-0.5">
+            @if (allowZipDownload()) {
+              <select
+                aria-label="Bulk download mode"
+                [ngModel]="downloadMode()"
+                (ngModelChange)="downloadModeChange.emit($event)"
+                [disabled]="busy()"
+                class="cursor-pointer bg-transparent px-2.5 py-1 text-xs font-medium text-[#334155] outline-none disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <option value="individual">Individual Files</option>
+                <option value="zip">ZIP Archive</option>
+              </select>
+            }
+
+            <button
+              type="button"
+              [disabled]="busy() || selectedCount() === 0"
+              (click)="downloadRequested.emit()"
+              class="inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-lg bg-[#0f172a] px-3 py-1 text-xs font-semibold text-white transition hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0f172a] disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+              </svg>
+              <span>Download</span>
+            </button>
+          </div>
+        }
+
+        @if (showRestore()) {
+          <button
+            type="button"
+            [disabled]="busy() || selectedCount() === 0"
+            (click)="restoreRequested.emit()"
+            class="min-h-8 cursor-pointer rounded-xl border border-[#e2e8f0] bg-white px-3 py-1.5 text-xs font-semibold text-[#0f172a] transition hover:bg-[#f8fafc] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0f172a] disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            Restore
+          </button>
+        }
+
+        @if (showDelete()) {
+          <button
+            type="button"
+            [disabled]="busy() || selectedCount() === 0"
+            (click)="deleteRequested.emit()"
+            class="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" />
+            </svg>
+            <span>{{ deleteLabel() }}</span>
+          </button>
+        }
+
+        <button
+          type="button"
+          (click)="closeRequested.emit()"
+          aria-label="Done selecting media"
+          class="min-h-8 cursor-pointer rounded-xl border border-[#e2e8f0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#64748b] transition hover:bg-[#f8fafc] hover:text-[#0f172a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0f172a]"
+        >
+          Done
+        </button>
+      </div>
+    </div>
+  </div>
+}
